@@ -5,11 +5,15 @@ Artefactos de la [spec 010](../docs/specs/010-despliegue-aws-s3-lambda.md). Esta
 ```
 infra/
 ├── cloudformation/
-│   └── frontend.yaml          # bucket S3 privado + CloudFront + OAC + funcion de reescritura
+│   ├── frontend.yaml          # bucket S3 privado + CloudFront + OAC + funcion de reescritura
+│   ├── backend.yaml           # Lambda + rol IAM de minimo privilegio
+│   └── api.yaml               # HTTP API con ruta $default sobre el Lambda
 ├── cloudfront/
 │   └── rewrite-index.js       # copia legible de la funcion viewer-request
 └── scripts/
     ├── deploy-frontend.sh     # build + s3 sync + invalidacion
+    ├── deploy-api.sh          # stack de API Gateway + smoke test
+    ├── seed-parameters.sh     # parametros SecureString en SSM
     └── package-lambda.sh      # zip del backend para AWS Lambda
 ```
 
@@ -85,7 +89,59 @@ LAMBDA_PLATFORM=manylinux2014_x86_64 LAMBDA_PY_VERSION=3.14 \
   PYTHON_BIN=.venv/bin/python ./infra/scripts/package-lambda.sh /tmp/lambda-local.zip
 ```
 
-## 6. Notas
+## 6. Desplegar la API (API Gateway + Lambda)
+
+```bash
+ENVIRONMENT=staging \
+LAMBDA_FUNCTION_NAME=tonal-tech-backend-staging \
+./infra/scripts/deploy-api.sh
+```
+
+El script resuelve el ARN del Lambda, despliega `infra/cloudformation/api.yaml` y ejecuta un smoke test de `GET /`.
+
+Con dominio propio:
+
+```bash
+ENVIRONMENT=prod \
+LAMBDA_FUNCTION_NAME=tonal-tech-backend-prod \
+DOMAIN_NAME=api.example.com \
+CERTIFICATE_ARN=arn:aws:acm:us-east-1:123456789012:certificate/xxxx \
+HOSTED_ZONE_ID=Z0123456789ABCDEFGHIJ \
+./infra/scripts/deploy-api.sh
+```
+
+La plantilla crea la HTTP API, la integración `AWS_PROXY` con payload 2.0, la ruta `$default`, el stage `$default` con auto-deploy, el permiso de invocación acotado a la API y el log group de acceso con retención de 14 días. CORS queda desactivado en el gateway: lo emite `CORSMiddleware` de FastAPI.
+
+## 7. Secretos y rol IAM
+
+Los secretos viven en SSM Parameter Store como `SecureString`:
+
+```bash
+ENVIRONMENT=staging \
+STRIPE_SECRET_KEY=... STRIPE_WEBHOOK_SECRET=... STRIPE_PRICE_ID=... \
+JWT_SECRET_KEY=... DATABASE_URL=... \
+./infra/scripts/seed-parameters.sh
+```
+
+Crea `/tonal-tech/<ambiente>/{stripe/secret-key,stripe/webhook-secret,stripe/price-id,jwt/secret-key,database/url}`. Los valores se leen de variables de entorno y nunca se imprimen.
+
+La plantilla `infra/cloudformation/backend.yaml` despliega el Lambda con su rol:
+
+```bash
+aws cloudformation deploy \
+  --template-file infra/cloudformation/backend.yaml \
+  --stack-name tonal-tech-backend-staging \
+  --parameter-overrides \
+    Environment=staging \
+    CodeBucket=tonal-tech-artifacts-staging \
+    VideosBucketName=tonal-tech-videos-staging \
+    CorsOrigins=https://www.example.com \
+  --capabilities CAPABILITY_IAM
+```
+
+El rol solo permite `s3:GetObject`/`s3:PutObject` sobre el bucket de videos, `logs:CreateLogStream`/`logs:PutLogEvents` sobre su log group y `ssm:GetParameter(s)` sobre `/tonal-tech/<ambiente>/*`. No hay claves AWS estáticas: el Lambda usa el rol de ejecución.
+
+## 8. Notas
 
 - El bucket es privado: el acceso directo por URL de S3 devuelve 403. Solo CloudFront lee mediante OAC.
 - `NEXT_PUBLIC_BASE_PATH` vacío sirve el sitio en la raíz. Para GitHub Pages se sigue usando `/tonal-tech-landing` (ver `.github/workflows/deploy.yml`).

@@ -1,0 +1,162 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Tonal Tech backend - funcion Lambda y rol IAM de minimo privilegio (spec 010-04)
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues:
+      - staging
+      - prod
+    Default: staging
+    Description: Ambiente del despliegue.
+
+  CodeBucket:
+    Type: String
+    Description: Bucket donde se publica el zip del backend.
+
+  CodeKey:
+    Type: String
+    Default: lambda.zip
+    Description: Llave del zip del backend dentro del bucket de codigo.
+
+  VideosBucketName:
+    Type: String
+    Description: Bucket de videos al que el Lambda puede leer y escribir.
+
+  CorsOrigins:
+    Type: String
+    Default: http://localhost:3000
+    Description: Origenes permitidos por CORS, separados por coma.
+
+  AppUrl:
+    Type: String
+    Default: http://localhost:3000
+    Description: URL publica del frontend.
+
+  MemorySize:
+    Type: Number
+    Default: 1024
+    Description: Memoria del Lambda en MB.
+
+  Timeout:
+    Type: Number
+    Default: 29
+    MaxValue: 29
+    Description: Timeout en segundos, por debajo del limite de 30 s de API Gateway.
+
+Resources:
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/tonal-tech-backend-${Environment}'
+      RetentionInDays: 30
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'tonal-tech-backend-${Environment}-role'
+      Description: Rol de ejecucion del backend en Lambda
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: videos-bucket-access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub 'arn:aws:s3:::${VideosBucketName}/*'
+        - PolicyName: cloudwatch-logs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub '${BackendLogGroup.Arn}:*'
+        - PolicyName: read-own-parameters
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/*'
+      Tags:
+        - Key: Project
+          Value: tonal-tech-landing
+
+  BackendFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'tonal-tech-backend-${Environment}'
+      Description: FastAPI sobre Mangum para la landing de Tonal Tech
+      Runtime: python3.12
+      Architectures:
+        - arm64
+      Handler: backend.lambda_handler.handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      MemorySize: !Ref MemorySize
+      Timeout: !Ref Timeout
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+      Environment:
+        Variables:
+          ENVIRONMENT: !Ref Environment
+          AWS_REGION: !Ref AWS::Region
+          AWS_S3_BUCKET: !Ref VideosBucketName
+          CORS_ORIGINS: !Ref CorsOrigins
+          APP_URL: !Ref AppUrl
+          PAYMENTS_MOCK: 'false'
+          STRIPE_SECRET_KEY: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/stripe/secret-key}}'
+          STRIPE_WEBHOOK_SECRET: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/stripe/webhook-secret}}'
+          STRIPE_PRICE_ID: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/stripe/price-id}}'
+          JWT_SECRET_KEY: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/jwt/secret-key}}'
+          DATABASE_URL: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/database/url}}'
+      Tags:
+        - Key: Project
+          Value: tonal-tech-landing
+
+  BackendVersion:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName: !Ref BackendFunction
+      Description: Version publicada por CloudFormation
+
+  LiveAlias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: live
+      FunctionName: !Ref BackendFunction
+      FunctionVersion: !GetAtt BackendVersion.Version
+
+Outputs:
+  FunctionName:
+    Description: Nombre de la funcion Lambda.
+    Value: !Ref BackendFunction
+
+  FunctionArn:
+    Description: ARN de la funcion Lambda.
+    Value: !GetAtt BackendFunction.Arn
+
+  AliasArn:
+    Description: ARN del alias live.
+    Value: !Ref LiveAlias
+
+  RoleArn:
+    Description: ARN del rol de ejecucion.
+    Value: !GetAtt LambdaExecutionRole.Arn
+
+  LogGroupName:
+    Description: Log group del Lambda.
+    Value: !Ref BackendLogGroup

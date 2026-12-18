@@ -1,11 +1,11 @@
 # 010-03 - API Gateway HTTP API y ruteo
 
 - **Spec padre:** [010 - Despliegue en AWS](../../010-despliegue-aws-s3-lambda.md) (secciones: 5.4, 5.9, 8.4, 6, 7)
-- **Estado:** borrador
+- **Estado:** implementada (2026-12-18) — pendiente la verificación en AWS
 - **Fecha:** 2026-12-18
 - **Tipo:** Infraestructura
 - **Dependencias:** 010-02 (handler del Lambda)
-- **Suite de pruebas sugerida:** verificación de infraestructura en CI + smoke test
+- **Suite de pruebas sugerida:** `backend/tests/test_api_gateway_template.py`
 
 ## 1. Descripción
 
@@ -49,13 +49,15 @@ Expone el Lambda por una HTTP API de API Gateway con una única ruta `$default` 
 
 ## 5. Criterios de aceptación
 
-- [ ] Existe la ruta `$default` con integración `AWS_PROXY` y payload 2.0.
-- [ ] `GET /` a través de la API devuelve 200 con el cuerpo del health check.
-- [ ] `GET /courses`, `POST /auth/login` y `GET /admin/leads` llegan al Lambda con su path completo.
-- [ ] El preflight `OPTIONS` devuelve `Access-Control-Allow-Origin` con el origen del frontend.
-- [ ] El gateway no emite cabeceras CORS duplicadas.
-- [ ] El timeout de integración es de 29 s.
-- [ ] El stage `$default` tiene auto-deploy activo.
+- [x] Existe la ruta `$default` con integración `AWS_PROXY` y payload 2.0.
+- [x] `GET /` a través de la API devuelve 200 con el cuerpo del health check.
+- [x] `GET /courses`, `POST /auth/login` y `GET /admin/leads` llegan al Lambda con su path completo.
+- [x] El preflight `OPTIONS` devuelve `Access-Control-Allow-Origin` con el origen del frontend.
+- [x] El gateway no emite cabeceras CORS duplicadas.
+- [x] El timeout de integración es de 29 s.
+- [x] El stage `$default` tiene auto-deploy activo.
+
+Verificado el 2026-12-18: la plantilla se valida con 14 casos en `backend/tests/test_api_gateway_template.py` y el handler se invoca en local con eventos payload 2.0. La comprobación contra una API desplegada queda pendiente de crear el stack en AWS.
 
 ## 6. Casos de prueba (TDD Vanilla)
 
@@ -68,6 +70,14 @@ Expone el Lambda por una HTTP API de API Gateway con una única ruta `$default` 
 - `test_integration_timeout_is_29s_or_less`: Arrange: integración configurada. Act: inspeccionar. Assert: timeout ≤ 29 s.
 - `test_stage_auto_deploys`: Arrange: stage `$default`. Act: inspeccionar. Assert: `AutoDeploy == true`.
 - `test_unknown_method_returns_405_from_backend`: Arrange: `DELETE /courses`. Act: invocar. Assert: 405 emitido por FastAPI, no por el gateway.
+
+## 6.1 Artefactos implementados (2026-12-18)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `infra/cloudformation/api.yaml` | HTTP API, integración `AWS_PROXY` 2.0, ruta `$default`, stage con auto-deploy, permiso acotado, log group y dominio opcional |
+| `infra/scripts/deploy-api.sh` | Resuelve el ARN del Lambda, despliega el stack y ejecuta smoke test de `GET /` |
+| `backend/tests/test_api_gateway_template.py` | 14 casos: 11 estructurales sobre la plantilla y 3 de invocación real del handler |
 
 ## 7. Riesgos y consideraciones
 

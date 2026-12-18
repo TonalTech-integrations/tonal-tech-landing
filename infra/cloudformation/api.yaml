@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Tonal Tech backend - HTTP API con ruta $default sobre Lambda (spec 010-03)
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues:
+      - staging
+      - prod
+    Default: staging
+    Description: Ambiente del despliegue.
+
+  LambdaFunctionArn:
+    Type: String
+    Description: ARN de la funcion Lambda del backend (salida de la pila del backend).
+
+  LambdaFunctionName:
+    Type: String
+    Description: Nombre de la funcion Lambda, para el permiso de invocacion.
+
+  DomainName:
+    Type: String
+    Default: ''
+    Description: Dominio propio de la API (api.example.com). Vacio usa el dominio de API Gateway.
+
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: ARN del certificado ACM en la misma region de la API. Obligatorio si DomainName no esta vacio.
+
+  HostedZoneId:
+    Type: String
+    Default: ''
+    Description: ID de la zona Route53 para crear el alias. Vacio no crea registro DNS.
+
+Conditions:
+  HasCustomDomain: !Not [!Equals [!Ref DomainName, '']]
+  HasHostedZone: !Not [!Equals [!Ref HostedZoneId, '']]
+
+Resources:
+  AccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/tonal-tech-${Environment}'
+      RetentionInDays: 14
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub 'tonal-tech-backend-${Environment}'
+      ProtocolType: HTTP
+      Description: Proxy $default hacia el Lambda del backend
+      Tags:
+        Project: tonal-tech-landing
+
+  LambdaIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Ref LambdaFunctionArn
+      IntegrationMethod: POST
+      PayloadFormatVersion: '2.0'
+      TimeoutInMillis: 29000
+
+  DefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: $default
+      Target: !Sub 'integrations/${LambdaIntegration}'
+
+  DefaultStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10000
+        ThrottlingRateLimit: 5000
+      AccessLogSettings:
+        DestinationArn: !GetAtt AccessLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId","ip":"$context.identity.sourceIp",
+          "requestTime":"$context.requestTime","httpMethod":"$context.httpMethod",
+          "path":"$context.path","status":"$context.status",
+          "integrationStatus":"$context.integrationStatus",
+          "integrationErrorMessage":"$context.integrationErrorMessage",
+          "responseLength":"$context.responseLength"}
+
+  LambdaInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref LambdaFunctionName
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*'
+
+  ApiDomainName:
+    Type: AWS::ApiGatewayV2::DomainName
+    Condition: HasCustomDomain
+    Properties:
+      DomainName: !Ref DomainName
+      DomainNameConfigurations:
+        - CertificateArn: !Ref CertificateArn
+          EndpointType: REGIONAL
+          SecurityPolicy: TLS_1_2
+
+  ApiMapping:
+    Type: AWS::ApiGatewayV2::ApiMapping
+    Condition: HasCustomDomain
+    Properties:
+      ApiId: !Ref HttpApi
+      DomainName: !Ref ApiDomainName
+      Stage: !Ref DefaultStage
+      ApiMappingKey: ''
+
+  ApiDnsRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasHostedZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt ApiDomainName.RegionalDomainName
+        HostedZoneId: !GetAtt ApiDomainName.RegionalHostedZoneId
+
+Outputs:
+  ApiId:
+    Description: ID de la HTTP API.
+    Value: !Ref HttpApi
+
+  ApiEndpoint:
+    Description: URL por defecto de la API.
+    Value: !GetAtt HttpApi.ApiEndpoint
+
+  StageName:
+    Description: Stage desplegado.
+    Value: !Ref DefaultStage
+
+  AccessLogGroupName:
+    Description: Log group de acceso de la API.
+    Value: !Ref AccessLogGroup
+
+  CustomApiUrl:
+    Description: URL publica con dominio propio.
+    Condition: HasCustomDomain
+    Value: !Sub 'https://${DomainName}'

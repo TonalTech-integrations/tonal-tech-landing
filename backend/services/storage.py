@@ -3,16 +3,21 @@ from datetime import timedelta
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from backend.config import get_settings
+from backend.config import Settings, get_settings
 
 settings = get_settings()
 
-s3_client = boto3.client(
-    "s3",
-    aws_access_key_id=settings.aws_access_key_id,
-    aws_secret_access_key=settings.aws_secret_access_key,
-    region_name=settings.aws_region,
-)
+
+def build_s3_client(config: Settings):
+    """Crea el cliente S3 usando el rol de ejecucion cuando no hay claves estaticas."""
+    kwargs = {"region_name": config.aws_region}
+    if config.aws_access_key_id and config.aws_secret_access_key:
+        kwargs["aws_access_key_id"] = config.aws_access_key_id
+        kwargs["aws_secret_access_key"] = config.aws_secret_access_key
+    return boto3.client("s3", **kwargs)
+
+
+s3_client = build_s3_client(settings)
 
 
 def get_presigned_upload_url(object_key: str, content_type: str = "video/mp4", expires_in: int = 900) -> str:

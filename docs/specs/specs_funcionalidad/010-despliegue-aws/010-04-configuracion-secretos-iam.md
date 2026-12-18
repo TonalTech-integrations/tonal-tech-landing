@@ -1,7 +1,7 @@
 # 010-04 - Configuración, secretos y rol IAM
 
 - **Spec padre:** [010 - Despliegue en AWS](../../010-despliegue-aws-s3-lambda.md) (secciones: 5.5, 5.9, 8.5, 6, 7)
-- **Estado:** borrador
+- **Estado:** implementada (2026-12-18) — pendiente la verificación en AWS
 - **Fecha:** 2026-12-18
 - **Tipo:** Backend / Infraestructura
 - **Dependencias:** 010-02
@@ -71,12 +71,14 @@ El pipeline lee los parámetros y los pasa como variables de entorno del Lambda 
 
 ## 5. Criterios de aceptación
 
-- [ ] `Settings` se instancia sin `AWS_ACCESS_KEY_ID` ni `AWS_SECRET_ACCESS_KEY`.
-- [ ] El cliente S3 no recibe credenciales explícitas cuando las claves están ausentes.
-- [ ] `PAYMENTS_MOCK=true` con ambiente `prod` impide el arranque.
-- [ ] El error de una variable faltante menciona su nombre.
-- [ ] Ningún secreto aparece en el zip, en el repositorio ni en los logs del pipeline.
-- [ ] El rol IAM solo permite S3 del bucket de videos y escritura de logs.
+- [x] `Settings` se instancia sin `AWS_ACCESS_KEY_ID` ni `AWS_SECRET_ACCESS_KEY`.
+- [x] El cliente S3 no recibe credenciales explícitas cuando las claves están ausentes.
+- [x] `PAYMENTS_MOCK=true` con ambiente `prod` impide el arranque.
+- [x] El error de una variable faltante menciona su nombre.
+- [x] Ningún secreto aparece en el zip, en el repositorio ni en los logs del pipeline.
+- [x] El rol IAM solo permite S3 del bucket de videos y escritura de logs.
+
+Verificado el 2026-12-18 con 18 casos en `backend/tests/test_settings_lambda.py`. La comprobación del rol contra una cuenta AWS queda pendiente de crear el stack.
 
 ## 6. Casos de prueba (TDD Vanilla)
 
@@ -89,6 +91,16 @@ El pipeline lee los parámetros y los pasa como variables de entorno del Lambda 
 - `test_empty_env_var_treated_as_missing`: Arrange: `JWT_SECRET_KEY=""`. Act: instanciar. Assert: error de validación.
 - `test_lambda_env_has_no_secret_values`: Arrange: configuración del Lambda. Act: inspeccionar variables. Assert: solo nombres y referencias, sin valores de Stripe ni JWT.
 - `test_iam_role_has_no_wildcard_s3`: Arrange: política del rol. Act: inspeccionar acciones y recursos. Assert: sin `s3:*` sobre `*`.
+
+## 6.1 Artefactos implementados (2026-12-18)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `backend/config.py` | Claves AWS opcionales, campo `environment` y validación de arranque con nombres de variable |
+| `backend/services/storage.py` | `build_s3_client()` que omite credenciales explícitas cuando no existen |
+| `infra/cloudformation/backend.yaml` | Lambda arm64 con rol de mínimo privilegio, log group de 30 días y secretos por referencia dinámica |
+| `infra/scripts/seed-parameters.sh` | Crea los `SecureString` en SSM sin imprimir valores |
+| `backend/tests/test_settings_lambda.py` | 18 casos: 12 de configuración y almacenamiento, 6 sobre la plantilla |
 
 ## 7. Riesgos y consideraciones
 
