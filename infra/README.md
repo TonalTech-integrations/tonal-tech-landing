@@ -141,7 +141,34 @@ aws cloudformation deploy \
 
 El rol solo permite `s3:GetObject`/`s3:PutObject` sobre el bucket de videos, `logs:CreateLogStream`/`logs:PutLogEvents` sobre su log group y `ssm:GetParameter(s)` sobre `/tonal-tech/<ambiente>/*`. No hay claves AWS estáticas: el Lambda usa el rol de ejecución.
 
-## 8. Notas
+## 8. Base de datos y pooler
+
+El engine se construye con `build_engine(database_url, environment)` en `backend/services/persistence.py`:
+
+| Entorno | Pool | Notas |
+|---|---|---|
+| SQLite `:memory:` | `StaticPool` | Solo tests unitarios |
+| SQLite archivo | `QueuePool` | Permite conexiones concurrentes en tests |
+| PostgreSQL `dev` | `QueuePool` por defecto | Sin límite artificial |
+| PostgreSQL `staging`/`prod` | `pool_size=1`, `max_overflow=0`, `pool_pre_ping=True`, `pool_recycle=300` | Una conexión por contenedor Lambda |
+
+`connect_timeout=5` en PostgreSQL para fallar rápido cuando la base no responde.
+
+**Pooler obligatorio en producción.** Sin él, N invocaciones concurrentes abren N conexiones y agotan `max_connections`. Opciones, de mayor a menor costo:
+
+1. **RDS Proxy** delante de RDS/Aurora: administra el pool y sobrevive a los cold starts.
+2. **Aurora Serverless v2** con proxy integrado.
+3. **Pooler externo** (Neon, Supabase, PgBouncer) mientras el volumen sea bajo.
+
+**Migraciones.** `init_db()` no corre en el arranque. Se ejecuta como paso único:
+
+```bash
+DATABASE_URL=... python -m backend.scripts.init_db
+```
+
+Es idempotente: crea tablas faltantes, añade columnas nuevas y siembra los 3 cursos solo si no existen.
+
+## 9. Notas
 
 - El bucket es privado: el acceso directo por URL de S3 devuelve 403. Solo CloudFront lee mediante OAC.
 - `NEXT_PUBLIC_BASE_PATH` vacío sirve el sitio en la raíz. Para GitHub Pages se sigue usando `/tonal-tech-landing` (ver `.github/workflows/deploy.yml`).

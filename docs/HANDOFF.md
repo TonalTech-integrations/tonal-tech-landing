@@ -102,7 +102,7 @@ tonal-tech-landing/
 | 007 | Endurecimiento y calidad (11 ítems a–k) | aprobada 2026-09-29 · **implementada completa** 2026-10-01 |
 | 008 | Cotización por IA (Fase 4) | borrador, revisada ✓ |
 | 009 | Infraestructura, despliegue y operación | borrador, revisada ✓ |
-| 010 | Despliegue AWS: landing en S3 + backend en API Gateway + Lambda | aprobada 2026-12-18 · 010-01 a 010-04 implementadas |
+| 010 | Despliegue AWS: landing en S3 + backend en API Gateway + Lambda | aprobada 2026-12-18 · 010-01 a 010-05 implementadas |
 
 **Aprobadas: 007 (2026-09-29), 002 y 003 (2026-10-01).** Las demás siguen en `borrador`. La aprobación del usuario es el gate antes de Codificación.
 
@@ -133,7 +133,7 @@ tonal-tech-landing/
 - **`docs/specs/010-despliegue-aws-s3-lambda.md`** (borrador, revisada): topología serverless en dos fases — **Fase A** landing en S3 + CloudFront (sin `basePath`), **Fase B** backend FastAPI en Lambda con Mangum detrás de API Gateway HTTP API (`$default`).
 - **7 sub-specs** en `docs/specs/specs_funcionalidad/010-despliegue-aws/`: 010-01 frontend S3/CloudFront · 010-02 Lambda/Mangum · 010-03 API Gateway · 010-04 configuración/secretos/IAM · 010-05 base de datos · 010-06 CI/CD OIDC · 010-07 observabilidad/rollback.
 - **Conflicto declarado:** la 010 reemplaza R3 y R4 de la 009 (GitHub Pages y contenedor). Al aprobar la 010 hay que actualizar 009 §5.1 y §5.2.
-- **Siguiente paso:** codificar 010-05 (base de datos para Lambda: pool acotado, `pool_pre_ping` y `init_db()` fuera del arranque); después desplegar `frontend.yaml`, `backend.yaml` y `api.yaml` y verificar los criterios de infraestructura pendientes.
+- **Siguiente paso:** codificar 010-06 (CI/CD con OIDC) y 010-07 (observabilidad y rollback); después desplegar `frontend.yaml`, `backend.yaml` y `api.yaml` y verificar los criterios de infraestructura pendientes.
 
 ### Comandos de verificación rápida
 

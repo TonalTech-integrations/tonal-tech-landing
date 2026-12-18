@@ -65,6 +65,8 @@ class Settings(BaseSettings):
                 raise ValueError("PAYMENTS_MOCK debe ser false en produccion")
             if "*" in self.get_cors_origins():
                 raise ValueError("CORS_ORIGINS no puede ser '*' en produccion")
+            if self.database_url.strip().lower().startswith("sqlite"):
+                raise ValueError("DATABASE_URL no puede ser SQLite en produccion")
 
         return self
 

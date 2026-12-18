@@ -1,7 +1,7 @@
 # 010-05 - Base de datos para Lambda
 
 - **Spec padre:** [010 - Despliegue en AWS](../../010-despliegue-aws-s3-lambda.md) (secciones: 5.6, 8.6, 6, 7)
-- **Estado:** borrador
+- **Estado:** implementada (2026-12-18) — pendiente la verificación en AWS
 - **Fecha:** 2026-12-18
 - **Tipo:** Backend / Infraestructura
 - **Dependencias:** 010-02
@@ -63,12 +63,14 @@ En SQLite local se conservan `check_same_thread=False` y `poolclass=StaticPool` 
 
 ## 5. Criterios de aceptación
 
-- [ ] El engine usa `pool_pre_ping=True`, `pool_size=1`, `max_overflow=0` y `pool_recycle=300` en Lambda.
-- [ ] Los tests con SQLite siguen pasando sin cambios.
-- [ ] `init_db()` no se ejecuta en el arranque de la aplicación.
-- [ ] Existe `python -m backend.scripts.init_db` y es idempotente.
-- [ ] Una base inaccesible falla en menos de 6 s con error claro.
-- [ ] Producción usa pooler (RDS Proxy o equivalente) documentado en el runbook.
+- [x] El engine usa `pool_pre_ping=True`, `pool_size=1`, `max_overflow=0` y `pool_recycle=300` en Lambda.
+- [x] Los tests con SQLite siguen pasando sin cambios.
+- [x] `init_db()` no se ejecuta en el arranque de la aplicación.
+- [x] Existe `python -m backend.scripts.init_db` y es idempotente.
+- [x] Una base inaccesible falla en menos de 6 s con error claro.
+- [x] Producción usa pooler (RDS Proxy o equivalente) documentado en el runbook.
+
+Verificado el 2026-12-18 con 11 casos en `backend/tests/test_engine_lambda.py` y la suite completa en 134 tests. El pooler queda documentado en `infra/README.md` §8; su creación en AWS sigue pendiente.
 
 ## 6. Casos de prueba (TDD Vanilla)
 
@@ -80,6 +82,15 @@ En SQLite local se conservan `check_same_thread=False` y `poolclass=StaticPool` 
 - `test_init_db_script_runs_standalone`: Arrange: base vacía. Act: `python -m backend.scripts.init_db`. Assert: tablas creadas y 3 cursos sembrados.
 - `test_connect_timeout_is_five_seconds`: Arrange: configuración PostgreSQL. Act: inspeccionar `connect_args`. Assert: `connect_timeout == 5`.
 - `test_prod_rejects_sqlite_url`: Arrange: ambiente prod con `DATABASE_URL=sqlite://`. Act: validar. Assert: error explícito.
+
+## 6.1 Artefactos implementados (2026-12-18)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `backend/services/persistence.py` | `build_engine()`, `postgres_connect_args()`, `LAMBDA_POOL_SETTINGS` y `StaticPool` solo para SQLite en memoria |
+| `backend/config.py` | `prod` rechaza `DATABASE_URL` con SQLite |
+| `backend/tests/test_engine_lambda.py` | 11 casos de pool, timeout, migración y validación |
+| `infra/README.md` | §8 documenta el pooler obligatorio en producción |
 
 ## 7. Riesgos y consideraciones
 

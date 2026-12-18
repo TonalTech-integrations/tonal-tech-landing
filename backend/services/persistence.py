@@ -22,6 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from backend.config import get_settings
 from backend.schemas import LessonStatus, PurchaseStatus
@@ -30,7 +31,47 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATABASE_URL = get_settings().database_url
 CONNECT_ARGS = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
-engine = create_engine(DATABASE_URL, connect_args=CONNECT_ARGS)
+LAMBDA_POOL_SETTINGS = {
+    "pool_pre_ping": True,
+    "pool_size": 1,
+    "max_overflow": 0,
+    "pool_recycle": 300,
+}
+POSTGRES_CONNECT_TIMEOUT = 5
+
+
+def postgres_connect_args() -> dict:
+    """Argumentos de conexion para PostgreSQL: fallar rapido si la base no responde."""
+    return {"connect_timeout": POSTGRES_CONNECT_TIMEOUT}
+
+
+def build_engine(database_url: str, environment: str = "dev"):
+    """Crea el engine con pool acotado cuando corre en Lambda.
+
+    En SQLite se conserva el pool estatico para no romper los tests locales.
+    En PostgreSQL se limita a una conexion por contenedor y se valida la
+    conexion antes de usarla, porque Lambda reutiliza contenedores sin aviso.
+    """
+    if database_url.startswith("sqlite"):
+        if ":memory:" in database_url:
+            return create_engine(
+                database_url,
+                connect_args={"check_same_thread": False},
+                poolclass=StaticPool,
+            )
+        return create_engine(
+            database_url,
+            connect_args={"check_same_thread": False},
+        )
+
+    connect_args = postgres_connect_args()
+    if environment.strip().lower() in {"staging", "prod", "lambda"}:
+        return create_engine(database_url, connect_args=connect_args, **LAMBDA_POOL_SETTINGS)
+
+    return create_engine(database_url, connect_args=connect_args)
+
+
+engine = build_engine(DATABASE_URL, get_settings().environment)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 Base = declarative_base()
 

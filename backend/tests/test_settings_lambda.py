@@ -129,6 +129,7 @@ def test_prod_accepts_valid_configuration(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "prod")
     monkeypatch.setenv("PAYMENTS_MOCK", "false")
     monkeypatch.setenv("CORS_ORIGINS", "https://www.example.com")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/tonal_backend")
 
     settings = Settings(_env_file=None)
 
