@@ -53,7 +53,9 @@ tonal-tech-landing/
 │       ├── 006-metricas-acceso.md            ← tracking de visitas (REVISADA ✓)
 │       ├── 007-endurecimiento-seguridad.md   ← deuda técnica/seguridad (REVISADA ✓)
 │       ├── 008-ia-cotizacion.md              ← Fase 4: cotización por IA (REVISADA ✓)
-│       └── 009-infraestructura-despliegue-operacion.md ← ambientes, deploy, ops (REVISADA ✓)
+│       ├── 009-infraestructura-despliegue-operacion.md ← ambientes, deploy, ops (REVISADA ✓)
+│       ├── 010-despliegue-aws-s3-lambda.md   ← landing en S3 + backend en API Gateway/Lambda (REVISADA ✓)
+│       └── README.md                         ← guía de uso de specs (SDD + TDD Vanilla)
 ├── app/         (Next.js: page.tsx landing, academy/, success/; NO hay /admin ni /labs)
 ├── components/  (lead-panel.tsx, service-grid.tsx, site-header.tsx, academy/*, ...)
 ├── backend/     (FastAPI: main.py, config.py, schemas.py, routers/{auth,courses,payments,videos,admin}.py,
@@ -100,6 +102,7 @@ tonal-tech-landing/
 | 007 | Endurecimiento y calidad (11 ítems a–k) | aprobada 2026-09-29 · **implementada completa** 2026-10-01 |
 | 008 | Cotización por IA (Fase 4) | borrador, revisada ✓ |
 | 009 | Infraestructura, despliegue y operación | borrador, revisada ✓ |
+| 010 | Despliegue AWS: landing en S3 + backend en API Gateway + Lambda | aprobada 2026-12-18 · 010-01 implementada |
 
 **Aprobadas: 007 (2026-09-29), 002 y 003 (2026-10-01).** Las demás siguen en `borrador`. La aprobación del usuario es el gate antes de Codificación.
 
@@ -123,6 +126,14 @@ tonal-tech-landing/
 - Seguir TDD Vanilla: primero los casos de la sección 6 de cada sub-spec, luego el código. Fase 2 del roadmap de 001.
 - **Bloqueo físico de Fase 1/009:** el backend **no tiene servidor de producción** (decisión del usuario, 009 §7).
 - Limitaciones conocidas: la API admin aún no permite configurar `stripe_price_id` por curso (cae al `STRIPE_PRICE_ID` global); `CourseDetail` de la landing ya no muestra "Lo que aprenderás" (el backend no lo expone); la columna `webhook type` se guarda pero no se consulta; el CI no se ha ejecutado en GitHub.
+
+### 6.3 NUEVO (2026-12-18): guía de specs + spec 010 (AWS S3 / API Gateway + Lambda)
+
+- **`docs/specs/README.md`**: apartado de uso de specs (estados, gates, plantilla, checklist, flujo y comandos). Es el punto de entrada para cualquier sesión.
+- **`docs/specs/010-despliegue-aws-s3-lambda.md`** (borrador, revisada): topología serverless en dos fases — **Fase A** landing en S3 + CloudFront (sin `basePath`), **Fase B** backend FastAPI en Lambda con Mangum detrás de API Gateway HTTP API (`$default`).
+- **7 sub-specs** en `docs/specs/specs_funcionalidad/010-despliegue-aws/`: 010-01 frontend S3/CloudFront · 010-02 Lambda/Mangum · 010-03 API Gateway · 010-04 configuración/secretos/IAM · 010-05 base de datos · 010-06 CI/CD OIDC · 010-07 observabilidad/rollback.
+- **Conflicto declarado:** la 010 reemplaza R3 y R4 de la 009 (GitHub Pages y contenedor). Al aprobar la 010 hay que actualizar 009 §5.1 y §5.2.
+- **Siguiente paso:** desplegar `infra/cloudformation/frontend.yaml` en una cuenta AWS y verificar los 4 criterios de infraestructura pendientes de 010-01; después codificar 010-02 (Lambda/Mangum) para la Fase B.
 
 ### Comandos de verificación rápida
 

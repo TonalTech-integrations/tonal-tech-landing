@@ -102,6 +102,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Build static site
+        env:
+          NEXT_PUBLIC_BASE_PATH: /tonal-tech-landing
         run: pnpm run build
 
       - name: Upload Pages artifact

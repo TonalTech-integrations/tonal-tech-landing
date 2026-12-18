@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
-const basePath = '/tonal-tech-landing'
+const rawBasePath = process.env.NEXT_PUBLIC_BASE_PATH ?? ''
+const basePath = rawBasePath.replace(/\/+$/, '')
 
 const nextConfig = {
   output: 'export',
