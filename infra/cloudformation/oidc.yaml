@@ -1,0 +1,143 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Tonal Tech - rol OIDC para GitHub Actions sin claves de larga vida (spec 010-06)
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues:
+      - staging
+      - prod
+    Default: staging
+    Description: Ambiente del despliegue.
+
+  GitHubOwner:
+    Type: String
+    Description: Organizacion o usuario dueno del repositorio.
+
+  GitHubRepo:
+    Type: String
+    Description: Nombre del repositorio sin el dueno.
+
+  GitHubBranch:
+    Type: String
+    Default: main
+    Description: Rama autorizada a asumir el rol.
+
+  CreateOidcProvider:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Crear el proveedor OIDC. Usar false si ya existe en la cuenta.
+
+  ArtifactsBucketName:
+    Type: String
+    Description: Bucket donde se publica el zip del backend.
+
+  SiteBucketName:
+    Type: String
+    Description: Bucket del frontend.
+
+  LambdaFunctionName:
+    Type: String
+    Description: Nombre de la funcion Lambda del backend.
+
+  CloudFrontDistributionId:
+    Type: String
+    Default: ''
+    Description: ID de la distribucion a invalidar. Vacio omite el permiso.
+
+Conditions:
+  ShouldCreateProvider: !Equals [!Ref CreateOidcProvider, 'true']
+  HasDistribution: !Not [!Equals [!Ref CloudFrontDistributionId, '']]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: ShouldCreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'gha-tonal-tech-${Environment}'
+      Description: Rol asumido por GitHub Actions mediante OIDC
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${GitHubBranch}'
+      Policies:
+        - PolicyName: frontend-deploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !Sub 'arn:aws:s3:::${SiteBucketName}'
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                Resource: !Sub 'arn:aws:s3:::${SiteBucketName}/*'
+              - Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                  - cloudfront:GetInvalidation
+                Resource: !If
+                  - HasDistribution
+                  - !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${CloudFrontDistributionId}'
+                  - !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/*'
+        - PolicyName: backend-deploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub 'arn:aws:s3:::${ArtifactsBucketName}/backend/*'
+              - Effect: Allow
+                Action:
+                  - lambda:UpdateFunctionCode
+                  - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:PublishVersion
+                  - lambda:GetAlias
+                  - lambda:UpdateAlias
+                  - lambda:ListVersionsByFunction
+                Resource: !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${LambdaFunctionName}'
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/*'
+      Tags:
+        - Key: Project
+          Value: tonal-tech-landing
+
+Outputs:
+  RoleArn:
+    Description: ARN del rol para AWS_DEPLOY_ROLE_ARN.
+    Value: !GetAtt DeployRole.Arn
+
+  RoleName:
+    Description: Nombre del rol.
+    Value: !Ref DeployRole

@@ -1,11 +1,11 @@
 # 010-06 - CI/CD con OIDC
 
 - **Spec padre:** [010 - Despliegue en AWS](../../010-despliegue-aws-s3-lambda.md) (secciones: 5.8, 5.9, 8.8, 6, 7)
-- **Estado:** borrador
+- **Estado:** implementada (2026-12-18) — pendiente la verificación en AWS
 - **Fecha:** 2026-12-18
 - **Tipo:** CI/CD
 - **Dependencias:** 010-01 (frontend), 010-03 (API)
-- **Suite de pruebas sugerida:** verificación del workflow en CI + smoke test
+- **Suite de pruebas sugerida:** `backend/tests/test_ci_workflow.py`
 
 ## 1. Descripción
 
@@ -55,13 +55,15 @@ Sustituye el despliegue actual a GitHub Pages por un pipeline que publica el fro
 
 ## 5. Criterios de aceptación
 
-- [ ] El workflow usa OIDC y no contiene claves AWS estáticas.
-- [ ] `deploy-frontend` y `deploy-lambda` dependen de los jobs de tests.
-- [ ] El job de producción exige aprobación manual.
-- [ ] El frontend se sincroniza con `--delete` y se invalida `/*`.
-- [ ] El Lambda publica versión y actualiza el alias `live`.
-- [ ] El smoke test valida `GET /` tras el despliegue.
-- [ ] Un smoke test fallido revierte el alias a la versión anterior.
+- [x] El workflow usa OIDC y no contiene claves AWS estáticas.
+- [x] `deploy-frontend` y `deploy-lambda` dependen de los jobs de tests.
+- [x] El job de producción exige aprobación manual.
+- [x] El frontend se sincroniza con `--delete` y se invalida `/*`.
+- [x] El Lambda publica versión y actualiza el alias `live`.
+- [x] El smoke test valida `GET /` tras el despliegue.
+- [x] Un smoke test fallido revierte el alias a la versión anterior.
+
+Verificado el 2026-12-18 con 22 casos en `backend/tests/test_ci_workflow.py`. La ejecución real del pipeline queda pendiente de crear el rol OIDC y los stacks en AWS.
 
 ## 6. Casos de prueba (TDD Vanilla)
 
@@ -75,6 +77,15 @@ Sustituye el despliegue actual a GitHub Pages por un pipeline que publica el fro
 - `test_smoke_test_hits_health_endpoint`: Arrange: despliegue completado. Act: smoke. Assert: `GET /` devuelve 200 en menos de 60 s.
 - `test_failed_smoke_triggers_alias_rollback`: Arrange: smoke fallido simulado. Act: ejecutar pipeline. Assert: el alias vuelve a la versión anterior.
 - `test_no_aws_keys_in_repository`: Arrange: árbol del repo. Act: grep de patrones `AKIA` y `aws_secret_access_key=`. Assert: cero coincidencias con valores.
+
+## 6.1 Artefactos implementados (2026-12-18)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `.github/workflows/deploy-aws.yml` | 7 jobs con OIDC, artefactos, migración antes del alias y rollback en el smoke |
+| `infra/cloudformation/oidc.yaml` | Proveedor OIDC opcional y rol `gha-tonal-tech-<ambiente>` con `sub` acotado a rama |
+| `backend/tests/test_ci_workflow.py` | 22 casos sobre el workflow y el árbol del repositorio |
+| `infra/README.md` | §9 documenta el rol, las variables y los secrets por environment |
 
 ## 7. Riesgos y consideraciones
 

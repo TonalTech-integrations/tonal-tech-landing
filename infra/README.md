@@ -7,7 +7,8 @@ infra/
 ├── cloudformation/
 │   ├── frontend.yaml          # bucket S3 privado + CloudFront + OAC + funcion de reescritura
 │   ├── backend.yaml           # Lambda + rol IAM de minimo privilegio
-│   └── api.yaml               # HTTP API con ruta $default sobre el Lambda
+│   ├── api.yaml               # HTTP API con ruta $default sobre el Lambda
+│   └── oidc.yaml              # rol OIDC para GitHub Actions
 ├── cloudfront/
 │   └── rewrite-index.js       # copia legible de la funcion viewer-request
 └── scripts/
@@ -168,7 +169,51 @@ DATABASE_URL=... python -m backend.scripts.init_db
 
 Es idempotente: crea tablas faltantes, añade columnas nuevas y siembra los 3 cursos solo si no existen.
 
-## 9. Notas
+## 9. CI/CD con OIDC
+
+El workflow `.github/workflows/deploy-aws.yml` despliega sin claves AWS de larga vida.
+
+**Crear el rol OIDC (una vez por ambiente):**
+
+```bash
+aws cloudformation deploy \
+  --template-file infra/cloudformation/oidc.yaml \
+  --stack-name tonal-tech-oidc-staging \
+  --parameter-overrides \
+    Environment=staging \
+    GitHubOwner=TonalTech-integrations \
+    GitHubRepo=tonal-tech-landing \
+    GitHubBranch=main \
+    CreateOidcProvider=true \
+    ArtifactsBucketName=tonal-tech-artifacts-staging \
+    SiteBucketName=tonal-tech-landing-staging \
+    LambdaFunctionName=tonal-tech-backend-staging \
+    CloudFrontDistributionId=EXXXXXXXXXXXXX \
+  --capabilities CAPABILITY_IAM
+```
+
+Usar `CreateOidcProvider=false` si el proveedor `token.actions.githubusercontent.com` ya existe en la cuenta.
+
+**Variables del repositorio** (Settings → Secrets and variables → Actions → Variables), por environment:
+
+| Variable | Uso |
+|---|---|
+| `AWS_DEPLOY_ROLE_ARN` | ARN del rol OIDC |
+| `SITE_BUCKET` | Bucket del frontend |
+| `CLOUDFRONT_DISTRIBUTION_ID` | Distribución a invalidar |
+| `ARTIFACTS_BUCKET` | Bucket del zip del backend |
+| `LAMBDA_FUNCTION_NAME` | Función a actualizar |
+| `VIDEOS_BUCKET` | Bucket de videos |
+| `API_BASE_URL` | URL de la API para el build y el smoke |
+| `SITE_URL` | Origen permitido por CORS |
+
+**Secrets** por environment: `JWT_SECRET_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`, `DATABASE_URL`.
+
+**Jobs:** `backend-tests` → `frontend-checks` → `build-frontend` / `package-lambda` → `deploy-frontend` → `deploy-lambda` → `smoke`. El smoke revierte el alias `live` a la versión anterior si falla.
+
+`deploy.yml` (GitHub Pages) se conserva como respaldo hasta que los stacks de AWS estén creados.
+
+## 10. Notas
 
 - El bucket es privado: el acceso directo por URL de S3 devuelve 403. Solo CloudFront lee mediante OAC.
 - `NEXT_PUBLIC_BASE_PATH` vacío sirve el sitio en la raíz. Para GitHub Pages se sigue usando `/tonal-tech-landing` (ver `.github/workflows/deploy.yml`).
