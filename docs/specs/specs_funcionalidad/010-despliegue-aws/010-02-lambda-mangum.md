@@ -1,7 +1,7 @@
 # 010-02 - Adaptador Lambda (Mangum) y empaquetado
 
 - **Spec padre:** [010 - Despliegue en AWS](../../010-despliegue-aws-s3-lambda.md) (secciones: 5.3, 5.9, 8.3, 6, 7)
-- **Estado:** borrador
+- **Estado:** implementada (2026-12-18) — pendiente la verificación en AWS
 - **Fecha:** 2026-12-18
 - **Tipo:** Backend / Infraestructura
 - **Dependencias:** Ninguna (habilita 010-03, 010-04 y 010-05)
@@ -51,6 +51,8 @@ Pasa a un arranque sin migración: se elimina la llamada a `init_db()` del event
 
 **Contrato.** Ningún endpoint cambia: `GET /`, `/auth/*`, `/courses/*`, `/lessons/*`, `/payments/*`, `/videos/*`, `/leads/*`, `/admin/*` conservan método, payload y códigos.
 
+**Errores no controlados.** Mangum devuelve `Internal Server Error` en texto plano cuando la aplicación lanza una excepción. Para cumplir el contrato JSON se registra un manejador global en `backend/main.py` que responde `500` con `{"detail": "Internal Server Error"}` y sin traza.
+
 ## 4. Especificación funcional (SDD)
 
 - **Entrada:** evento de API Gateway payload 2.0 (`rawPath`, `requestContext.http.method`, `headers`, `body`, `isBase64Encoded`).
@@ -65,13 +67,15 @@ Pasa a un arranque sin migración: se elimina la llamada a `init_db()` del event
 
 ## 5. Criterios de aceptación
 
-- [ ] `backend/lambda_handler.py` expone `handler` y se importa sin efectos secundarios de red.
-- [ ] `GET /` invocado con un evento payload 2.0 devuelve 200 con `{"status": "ok", "service": "tonal-tech-backend"}`.
-- [ ] `POST /auth/login` a través del adaptador devuelve el mismo contrato que en local.
-- [ ] El cuerpo base64 se decodifica correctamente.
-- [ ] El zip no contiene `backend/tests`, `.env` ni `__pycache__`.
-- [ ] `init_db()` no se ejecuta durante el manejo de requests.
-- [ ] El paquete queda dentro del límite de tamaño definido.
+- [x] `backend/lambda_handler.py` expone `handler` y se importa sin efectos secundarios de red.
+- [x] `GET /` invocado con un evento payload 2.0 devuelve 200 con `{"status": "ok", "service": "tonal-tech-backend"}`.
+- [x] `POST /auth/login` a través del adaptador devuelve el mismo contrato que en local.
+- [x] El cuerpo base64 se decodifica correctamente.
+- [x] El zip no contiene `backend/tests`, `.env` ni `__pycache__`.
+- [x] `init_db()` no se ejecuta durante el manejo de requests.
+- [x] El paquete queda dentro del límite de tamaño definido.
+
+Verificado el 2026-12-18 ejecutando el handler desde el zip extraído: `GET /` → 200, `GET /courses` → 200 con 3 cursos, `POST /auth/login` con cuerpo base64 → 401 con `Email o contraseña incorrectos`. El artefacto arm64 pesa 19 MB.
 
 ## 6. Casos de prueba (TDD Vanilla)
 
@@ -85,6 +89,17 @@ Pasa a un arranque sin migración: se elimina la llamada a `init_db()` del event
 - `test_lambda_package_size_within_limit`: Arrange: zip construido. Act: medir. Assert: menor al límite configurado.
 - `test_startup_does_not_run_init_db_per_invocation`: Arrange: dos invocaciones consecutivas. Act: contar llamadas a `init_db`. Assert: cero.
 - `test_init_db_script_is_idempotent`: Arrange: base inicializada. Act: ejecutar `python -m backend.scripts.init_db` dos veces. Assert: sin duplicados ni error.
+
+## 6.1 Artefactos implementados (2026-12-18)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `backend/lambda_handler.py` | `handler = Mangum(app, lifespan="auto")` |
+| `backend/main.py` | Sin `init_db()` en startup; manejador global que responde 500 en JSON |
+| `backend/scripts/init_db.py` | `python -m backend.scripts.init_db`, idempotente |
+| `backend/requirements-lambda.txt` | Sin `uvicorn` ni `boto3`; añade `mangum>=0.17` |
+| `infra/scripts/package-lambda.sh` | Zip con `--platform`/`--python-version` parametrizables y límite de 50 MB |
+| `backend/tests/test_lambda_handler.py` | 10 casos TDD del adaptador y del empaquetado |
 
 ## 7. Riesgos y consideraciones
 

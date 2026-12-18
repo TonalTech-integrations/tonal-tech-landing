@@ -311,7 +311,7 @@ Orden recomendado: **010-01 primero** (deja la landing publicada y verificable),
 | Sub-spec | Tema | Estado |
 |----------|------|--------|
 | [010-01](specs_funcionalidad/010-despliegue-aws/010-01-frontend-s3-cloudfront.md) | Frontend estático en S3 + CloudFront | implementada (2026-12-18), pendiente verificación en AWS |
-| [010-02](specs_funcionalidad/010-despliegue-aws/010-02-lambda-mangum.md) | Adaptador Lambda (Mangum) y empaquetado | borrador |
+| [010-02](specs_funcionalidad/010-despliegue-aws/010-02-lambda-mangum.md) | Adaptador Lambda (Mangum) y empaquetado | implementada (2026-12-18), pendiente verificación en AWS |
 | [010-03](specs_funcionalidad/010-despliegue-aws/010-03-api-gateway.md) | API Gateway HTTP API y ruteo | borrador |
 | [010-04](specs_funcionalidad/010-despliegue-aws/010-04-configuracion-secretos-iam.md) | Configuración, secretos y rol IAM | borrador |
 | [010-05](specs_funcionalidad/010-despliegue-aws/010-05-base-datos-lambda.md) | Base de datos para Lambda | borrador |

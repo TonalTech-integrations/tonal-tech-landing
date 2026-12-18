@@ -9,7 +9,8 @@ infra/
 ├── cloudfront/
 │   └── rewrite-index.js       # copia legible de la funcion viewer-request
 └── scripts/
-    └── deploy-frontend.sh     # build + s3 sync + invalidacion
+    ├── deploy-frontend.sh     # build + s3 sync + invalidacion
+    └── package-lambda.sh      # zip del backend para AWS Lambda
 ```
 
 ## 1. Crear la infraestructura (una sola vez por ambiente)
@@ -67,7 +68,24 @@ curl -sI https://<DistributionDomainName>/academy/ | head -1 # 200
 curl -sI https://<DistributionDomainName>/no-existe/ | head -1 # 404
 ```
 
-## 5. Notas
+## 5. Empaquetar el backend para Lambda
+
+```bash
+PYTHON_BIN=.venv/bin/python ./infra/scripts/package-lambda.sh
+```
+
+Genera `build/lambda.zip` (arm64, Python 3.12) con `backend/` y las dependencias de `backend/requirements-lambda.txt`. Excluye `backend/tests`, `.env*`, `__pycache__`, `*.pyc` y el `Dockerfile`. Falla si el zip supera 50 MB.
+
+Variables opcionales: `LAMBDA_PLATFORM` (por defecto `manylinux2014_aarch64`), `LAMBDA_PY_VERSION` (por defecto `3.12`) y `PYTHON_BIN`.
+
+Verificación local del artefacto (plataforma x86_64):
+
+```bash
+LAMBDA_PLATFORM=manylinux2014_x86_64 LAMBDA_PY_VERSION=3.14 \
+  PYTHON_BIN=.venv/bin/python ./infra/scripts/package-lambda.sh /tmp/lambda-local.zip
+```
+
+## 6. Notas
 
 - El bucket es privado: el acceso directo por URL de S3 devuelve 403. Solo CloudFront lee mediante OAC.
 - `NEXT_PUBLIC_BASE_PATH` vacío sirve el sitio en la raíz. Para GitHub Pages se sigue usando `/tonal-tech-landing` (ver `.github/workflows/deploy.yml`).

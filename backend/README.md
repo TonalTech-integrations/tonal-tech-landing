@@ -38,8 +38,13 @@ DATABASE_URL=postgresql://postgres:password@localhost:5432/tonal_backend
 
 ```bash
 cd backend
+python -m backend.scripts.init_db
 uvicorn backend.main:app --reload
 ```
+
+El esquema ya no se crea en el arranque de la aplicación (spec 010-02): ejecuta
+`python -m backend.scripts.init_db` una vez antes de levantar el servidor. El script
+es idempotente y también siembra el catálogo de cursos.
 
 Then open `http://127.0.0.1:8000/docs` to inspect the API.
 

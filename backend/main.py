@@ -1,9 +1,9 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.config import get_settings
 from backend.routers import admin, auth, courses, leads, payments, videos
-from backend.services.persistence import init_db
 
 settings = get_settings()
 
@@ -21,11 +21,6 @@ app.add_middleware(
 )
 
 
-@app.on_event("startup")
-def startup_event() -> None:
-    init_db()
-
-
 app.include_router(admin.router)
 app.include_router(auth.router)
 app.include_router(courses.router)
@@ -34,6 +29,11 @@ app.include_router(leads.router)
 app.include_router(leads.admin_router)
 app.include_router(payments.router)
 app.include_router(videos.router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
 
 
 @app.get("/")
