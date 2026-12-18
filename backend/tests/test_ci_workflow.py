@@ -6,11 +6,35 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "deploy-aws.yml"
+OIDC_TEMPLATE = ROOT / "infra" / "cloudformation" / "oidc.yaml"
+MAIN_GUARD = "github.ref == 'refs/heads/main'"
+
+
+class CfnLoader(yaml.SafeLoader):
+    """Carga YAML de CloudFormation resolviendo las etiquetas cortas como diccionarios."""
+
+
+def _cfn_tag(loader, tag_suffix, node):
+    if isinstance(node, yaml.ScalarNode):
+        value = loader.construct_scalar(node)
+    elif isinstance(node, yaml.SequenceNode):
+        value = loader.construct_sequence(node, deep=True)
+    else:
+        value = loader.construct_mapping(node, deep=True)
+    return {f"!{tag_suffix}": value}
+
+
+CfnLoader.add_multi_constructor("!", _cfn_tag)
 
 
 @pytest.fixture(scope="module")
 def workflow():
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def oidc_template():
+    return yaml.load(OIDC_TEMPLATE.read_text(encoding="utf-8"), Loader=CfnLoader)
 
 
 @pytest.fixture(scope="module")
@@ -220,3 +244,84 @@ def test_workflow_triggers_on_main_and_dispatch(workflow):
 def test_concurrency_prevents_parallel_deploys(workflow):
     assert "concurrency" in workflow
     assert "group" in workflow["concurrency"]
+
+
+def test_oidc_template_has_no_branch_parameter(oidc_template):
+    assert "GitHubBranch" not in oidc_template["Parameters"]
+    assert "GitHubBranch" not in OIDC_TEMPLATE.read_text(encoding="utf-8")
+
+
+def test_oidc_template_uses_string_equals_for_aud_and_sub(oidc_template):
+    statement = oidc_template["Resources"]["DeployRole"]["Properties"][
+        "AssumeRolePolicyDocument"
+    ]["Statement"][0]
+    condition = statement["Condition"]
+
+    assert "StringLike" not in condition
+    assert set(condition["StringEquals"]) == {
+        "token.actions.githubusercontent.com:aud",
+        "token.actions.githubusercontent.com:sub",
+    }
+
+
+def test_oidc_template_scopes_sub_to_environment(oidc_template):
+    statement = oidc_template["Resources"]["DeployRole"]["Properties"][
+        "AssumeRolePolicyDocument"
+    ]["Statement"][0]
+    sub = statement["Condition"]["StringEquals"][
+        "token.actions.githubusercontent.com:sub"
+    ]
+
+    assert sub == {
+        "!Sub": "repo:${GitHubOwner}/${GitHubRepo}:environment:${Environment}"
+    }
+    assert "*" not in sub["!Sub"]
+    assert "ref:refs/heads" not in sub["!Sub"]
+
+
+def test_build_frontend_guards_main_branch(jobs):
+    guard = jobs["build-frontend"]["if"]
+
+    assert MAIN_GUARD in guard
+    assert "workflow_dispatch" not in guard
+
+
+def test_deploy_frontend_guards_main_branch(jobs):
+    guard = jobs["deploy-frontend"]["if"]
+
+    assert MAIN_GUARD in guard
+    assert "workflow_dispatch" not in guard
+
+
+def test_deploy_chain_has_no_branch_bypass(jobs):
+    def guarded(name: str) -> bool:
+        job = jobs[name]
+        if MAIN_GUARD in job.get("if", ""):
+            return True
+        needs = job.get("needs", [])
+        return any(guarded(dependency) for dependency in needs)
+
+    for name in ("build-frontend", "deploy-frontend", "deploy-lambda", "smoke"):
+        assert guarded(name), f"{name} puede ejecutarse fuera de main"
+
+
+def test_build_frontend_uses_environment_variables(jobs):
+    assert jobs["build-frontend"]["environment"] == jobs["deploy-frontend"]["environment"]
+    assert jobs["build-frontend"]["environment"] == (
+        "${{ github.event.inputs.environment || 'staging' }}"
+    )
+
+
+def test_build_frontend_fails_without_api_base_url(jobs):
+    build = [
+        step
+        for step in steps_of(jobs["build-frontend"])
+        if step.get("name") == "Build static site"
+    ][0]
+    commands = build["run"]
+
+    assert 'if [ -z "${NEXT_PUBLIC_API_BASE_URL}" ]' in commands
+    assert "exit 1" in commands
+    assert "localhost" in commands
+    assert "127.0.0.1" in commands
+    assert commands.index("exit 1") < commands.index("pnpm run build")

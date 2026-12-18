@@ -178,6 +178,15 @@ Es idempotente: crea tablas faltantes, añade columnas nuevas y siembra los 3 cu
 
 El workflow `.github/workflows/deploy-aws.yml` despliega sin claves AWS de larga vida.
 
+**Configurar los GitHub Environments antes de crear y activar el rol.** El rol OIDC solo acepta tokens cuyo `sub` sea exactamente `repo:<owner>/<repo>:environment:<ambiente>`, así que los environments deben existir primero (Settings → Environments):
+
+| Environment | Ramas seleccionadas | Tags | Aprobación |
+|---|---|---|---|
+| `staging` | solo `main` | ninguna | no requerida |
+| `prod` | solo `main` | ninguna | revisores obligatorios |
+
+GitHub puede crear automáticamente un entorno sin protecciones. Verifica sus reglas antes de habilitar el rol. El rol no tiene parámetro de rama: la protección de rama vive en el workflow (`if: github.ref == 'refs/heads/main'` en `build-frontend` y `deploy-frontend`) y en la política de despliegue del environment, que bloquea otras ramas incluso con `workflow_dispatch`.
+
 **Crear el rol OIDC (una vez por ambiente):**
 
 ```bash
@@ -188,7 +197,6 @@ aws cloudformation deploy \
     Environment=staging \
     GitHubOwner=TonalTech-integrations \
     GitHubRepo=tonal-tech-landing \
-    GitHubBranch=main \
     CreateOidcProvider=true \
     ArtifactsBucketName=tonal-tech-artifacts-staging \
     SiteBucketName=tonal-tech-landing-staging \
