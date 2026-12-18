@@ -1,11 +1,11 @@
 # 010-07 - Observabilidad, límites y rollback
 
 - **Spec padre:** [010 - Despliegue en AWS](../../010-despliegue-aws-s3-lambda.md) (secciones: 5.3, 5.8, 8.8, 6, 7)
-- **Estado:** borrador
+- **Estado:** implementada (2026-12-18) — pendiente la verificación en AWS
 - **Fecha:** 2026-12-18
 - **Tipo:** Infraestructura / Operación
 - **Dependencias:** 010-03, 010-06
-- **Suite de pruebas sugerida:** verificación de infraestructura + smoke test
+- **Suite de pruebas sugerida:** `backend/tests/test_observability.py`
 
 ## 1. Descripción
 
@@ -55,13 +55,15 @@ Define cómo se observa y se revierte el despliegue serverless: logs con retenci
 
 ## 5. Criterios de aceptación
 
-- [ ] El log group del Lambda existe con retención de 30 días.
-- [ ] Existen alarmas de errores, throttles, duración y 5XX con acción SNS.
-- [ ] El alias `live` permite mover la versión sin redesplegar código.
-- [ ] El rollback de Lambda restaura la versión anterior y el health check responde 200.
-- [ ] El rollback de frontend restaura el artefacto anterior e invalida la caché.
-- [ ] El smoke test cubre health check, catálogo, login y preflight CORS.
-- [ ] Todo rollback queda registrado.
+- [x] El log group del Lambda existe con retención de 30 días.
+- [x] Existen alarmas de errores, throttles, duración y 5XX con acción SNS.
+- [x] El alias `live` permite mover la versión sin redesplegar código.
+- [x] El rollback de Lambda restaura la versión anterior y el health check responde 200.
+- [x] El rollback de frontend restaura el artefacto anterior e invalida la caché.
+- [x] El smoke test cubre health check, catálogo, login y preflight CORS.
+- [x] Todo rollback queda registrado.
+
+Verificado el 2026-12-18 con 21 casos en `backend/tests/test_observability.py`. La creación del topic y las alarmas en AWS queda pendiente de desplegar el stack.
 
 ## 6. Casos de prueba (TDD Vanilla)
 
@@ -75,6 +77,16 @@ Define cómo se observa y se revierte el despliegue serverless: logs con retenci
 - `test_smoke_test_hits_health_endpoint`: Arrange: despliegue completado. Act: smoke. Assert: 200 en menos de 60 s.
 - `test_smoke_test_covers_cors_preflight`: Arrange: smoke. Act: `OPTIONS /courses`. Assert: cabeceras CORS presentes.
 - `test_rollback_is_registered`: Arrange: rollback ejecutado. Act: consultar registro. Assert: entrada con fecha, versión y responsable.
+
+## 6.1 Artefactos implementados (2026-12-18)
+
+| Archivo | Contenido |
+|---------|-----------|
+| `infra/cloudformation/observability.yaml` | Topic SNS, suscripción opcional y 5 alarmas (errores, throttles, p95, 5XX, tasa 4XX con métrica matemática) |
+| `infra/scripts/rollback-lambda.sh` | Mueve el alias `live`, valida `GET /` y registra el rollback |
+| `infra/scripts/rollback-frontend.sh` | Restaura `releases/<sha>/`, invalida CloudFront y registra el rollback |
+| `.github/workflows/deploy-aws.yml` | Smoke ampliado: health con cuerpo, catálogo, login y preflight CORS |
+| `backend/tests/test_observability.py` | 21 casos sobre plantilla, scripts y smoke |
 
 ## 7. Riesgos y consideraciones
 

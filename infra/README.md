@@ -8,14 +8,17 @@ infra/
 │   ├── frontend.yaml          # bucket S3 privado + CloudFront + OAC + funcion de reescritura
 │   ├── backend.yaml           # Lambda + rol IAM de minimo privilegio
 │   ├── api.yaml               # HTTP API con ruta $default sobre el Lambda
-│   └── oidc.yaml              # rol OIDC para GitHub Actions
+│   ├── oidc.yaml              # rol OIDC para GitHub Actions
+│   └── observability.yaml     # topic SNS + alarmas de CloudWatch
 ├── cloudfront/
 │   └── rewrite-index.js       # copia legible de la funcion viewer-request
 └── scripts/
     ├── deploy-frontend.sh     # build + s3 sync + invalidacion
     ├── deploy-api.sh          # stack de API Gateway + smoke test
     ├── seed-parameters.sh     # parametros SecureString en SSM
-    └── package-lambda.sh      # zip del backend para AWS Lambda
+    ├── package-lambda.sh      # zip del backend para AWS Lambda
+    ├── rollback-lambda.sh     # mueve el alias live a la version anterior
+    └── rollback-frontend.sh   # restaura releases/<sha> e invalida CloudFront
 ```
 
 ## 1. Crear la infraestructura (una sola vez por ambiente)
@@ -213,7 +216,53 @@ Usar `CreateOidcProvider=false` si el proveedor `token.actions.githubusercontent
 
 `deploy.yml` (GitHub Pages) se conserva como respaldo hasta que los stacks de AWS estén creados.
 
-## 10. Notas
+## 10. Observabilidad y rollback
+
+**Alarmas.** `infra/cloudformation/observability.yaml` crea el topic `tonal-tech-alerts-<ambiente>` y cinco alarmas:
+
+| Alarma | Métrica | Umbral |
+|---|---|---|
+| `lambda-errors` | `Errors` | ≥ 1 en 5 min |
+| `lambda-throttles` | `Throttles` | ≥ 1 en 5 min |
+| `lambda-duration-p95` | `Duration` p95 | > 5000 ms en 15 min |
+| `api-5xx` | `5XXError` | ≥ 5 en 5 min |
+| `api-4xx-rate` | `4XXError / Count` | > 20 % en 15 min |
+
+```bash
+aws cloudformation deploy \
+  --template-file infra/cloudformation/observability.yaml \
+  --stack-name tonal-tech-observability-staging \
+  --parameter-overrides \
+    Environment=staging \
+    LambdaFunctionName=tonal-tech-backend-staging \
+    ApiId=xxxxxxxxxx \
+    AlertEmail=ops@example.com \
+  --capabilities CAPABILITY_IAM
+```
+
+**Rollback del backend:**
+
+```bash
+LAMBDA_FUNCTION_NAME=tonal-tech-backend-staging \
+API_BASE_URL=https://api.example.com \
+./infra/scripts/rollback-lambda.sh
+```
+
+Sin argumento toma la versión publicada anterior; con argumento usa la indicada. Mueve el alias `live`, valida `GET /` y no borra versiones.
+
+**Rollback del frontend:**
+
+```bash
+SITE_BUCKET=tonal-tech-landing-staging \
+CLOUDFRONT_DISTRIBUTION_ID=EXXXXXXXXXXXXX \
+./infra/scripts/rollback-frontend.sh <sha-anterior>
+```
+
+Restaura `releases/<sha>/` en la raíz, excluye `releases/*` del borrado e invalida `/*`.
+
+**Registro.** Ambos scripts anexan una línea TSV a `build/rollback-log.tsv` (configurable con `ROLLBACK_LOG`) con fecha UTC, componente, versión origen, versión destino y responsable.
+
+## 11. Notas
 
 - El bucket es privado: el acceso directo por URL de S3 devuelve 403. Solo CloudFront lee mediante OAC.
 - `NEXT_PUBLIC_BASE_PATH` vacío sirve el sitio en la raíz. Para GitHub Pages se sigue usando `/tonal-tech-landing` (ver `.github/workflows/deploy.yml`).

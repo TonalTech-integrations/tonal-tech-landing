@@ -204,7 +204,7 @@ Reglas para el agente:
 | 007 | Endurecimiento y calidad | aprobada 2026-09-29 · implementada |
 | 008 | Cotización por IA (Fase 4) | borrador, revisada |
 | 009 | Infraestructura, despliegue y operación (VM/contenedores) | borrador, revisada |
-| 010 | Despliegue AWS: landing en S3 + backend en API Gateway + Lambda | **aprobada 2026-12-18** · 010-01 a 010-06 implementadas |
+| 010 | Despliegue AWS: landing en S3 + backend en API Gateway + Lambda | **aprobada 2026-12-18** · 010-01 a 010-07 implementadas |
 
 ## 11. Comandos de verificación
 

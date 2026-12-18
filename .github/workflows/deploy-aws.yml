@@ -289,9 +289,28 @@ jobs:
 
       - name: Check health endpoint
         run: |
-          STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "${{ vars.API_BASE_URL }}/")"
-          echo "GET / -> ${STATUS}"
+          BODY="$(curl -s --max-time 60 -w '\n%{http_code}' "${{ vars.API_BASE_URL }}/")"
+          STATUS="$(echo "${BODY}" | tail -n1)"
+          PAYLOAD="$(echo "${BODY}" | sed '$d')"
+          echo "GET / -> ${STATUS} ${PAYLOAD}"
           test "${STATUS}" = "200"
+          echo "${PAYLOAD}" | grep -q '"status":"ok"'
+
+      - name: Check catalog endpoint
+        run: |
+          STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "${{ vars.API_BASE_URL }}/courses")"
+          echo "GET /courses -> ${STATUS}"
+          test "${STATUS}" = "200"
+
+      - name: Check login endpoint
+        run: |
+          STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 \
+            -X POST \
+            -H "Content-Type: application/json" \
+            -d '{"email":"smoke@example.com","password":"invalid-password"}' \
+            "${{ vars.API_BASE_URL }}/auth/login")"
+          echo "POST /auth/login -> ${STATUS}"
+          test "${STATUS}" = "401"
 
       - name: Check CORS preflight
         run: |

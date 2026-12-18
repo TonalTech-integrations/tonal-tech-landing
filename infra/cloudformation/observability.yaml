@@ -1,0 +1,206 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Tonal Tech - alarmas de CloudWatch y topic SNS para el backend serverless (spec 010-07)
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues:
+      - staging
+      - prod
+    Default: staging
+    Description: Ambiente del despliegue.
+
+  LambdaFunctionName:
+    Type: String
+    Description: Nombre de la funcion Lambda del backend.
+
+  ApiId:
+    Type: String
+    Description: ID de la HTTP API de API Gateway.
+
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Correo suscrito al topic de alertas. Vacio no crea suscripcion.
+
+  ErrorThreshold:
+    Type: Number
+    Default: 1
+    Description: Errores del Lambda en 5 minutos para disparar la alarma.
+
+  ThrottleThreshold:
+    Type: Number
+    Default: 1
+    Description: Throttles del Lambda en 5 minutos para disparar la alarma.
+
+  DurationP95ThresholdMs:
+    Type: Number
+    Default: 5000
+    Description: Duracion p95 en milisegundos considerada lenta.
+
+  Api5xxThreshold:
+    Type: Number
+    Default: 5
+    Description: Errores 5XX de la API en 5 minutos para disparar la alarma.
+
+  Api4xxRateThreshold:
+    Type: Number
+    Default: 20
+    Description: Porcentaje de 4XX sobre el total en 15 minutos (informativa).
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Resources:
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'tonal-tech-alerts-${Environment}'
+      DisplayName: Tonal Tech alerts
+      Tags:
+        - Key: Project
+          Value: tonal-tech-landing
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'tonal-tech-${Environment}-lambda-errors'
+      AlarmDescription: Errores del Lambda del backend
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref LambdaFunctionName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref ErrorThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      OKActions:
+        - !Ref AlertTopic
+
+  LambdaThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'tonal-tech-${Environment}-lambda-throttles'
+      AlarmDescription: Invocaciones limitadas por concurrencia
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref LambdaFunctionName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref ThrottleThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      OKActions:
+        - !Ref AlertTopic
+
+  LambdaDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'tonal-tech-${Environment}-lambda-duration-p95'
+      AlarmDescription: Duracion p95 del Lambda por encima del umbral
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref LambdaFunctionName
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: !Ref DurationP95ThresholdMs
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'tonal-tech-${Environment}-api-5xx'
+      AlarmDescription: Errores 5XX en API Gateway
+      Namespace: AWS/ApiGateway
+      MetricName: 5XXError
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref ApiId
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref Api5xxThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  Api4xxRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'tonal-tech-${Environment}-api-4xx-rate'
+      AlarmDescription: Porcentaje de 4XX sobre el total de peticiones (informativa)
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/ApiGateway
+              MetricName: 4XXError
+              Dimensions:
+                - Name: ApiId
+                  Value: !Ref ApiId
+            Period: 300
+            Stat: Sum
+          ReturnData: false
+        - Id: total
+          MetricStat:
+            Metric:
+              Namespace: AWS/ApiGateway
+              MetricName: Count
+              Dimensions:
+                - Name: ApiId
+                  Value: !Ref ApiId
+            Period: 300
+            Stat: Sum
+          ReturnData: false
+        - Id: rate
+          Expression: (errors / total) * 100
+          Label: Porcentaje 4XX
+          ReturnData: true
+      EvaluationPeriods: 3
+      Threshold: !Ref Api4xxRateThreshold
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+Outputs:
+  AlertTopicArn:
+    Description: ARN del topic de alertas.
+    Value: !Ref AlertTopic
+
+  AlertTopicName:
+    Description: Nombre del topic de alertas.
+    Value: !GetAtt AlertTopic.TopicName
+
+  LambdaErrorsAlarmName:
+    Description: Nombre de la alarma de errores.
+    Value: !Ref LambdaErrorsAlarm
+
+  Api5xxAlarmName:
+    Description: Nombre de la alarma de 5XX.
+    Value: !Ref Api5xxAlarm

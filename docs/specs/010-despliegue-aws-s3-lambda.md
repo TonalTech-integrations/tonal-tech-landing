@@ -316,4 +316,4 @@ Orden recomendado: **010-01 primero** (deja la landing publicada y verificable),
 | [010-04](specs_funcionalidad/010-despliegue-aws/010-04-configuracion-secretos-iam.md) | Configuración, secretos y rol IAM | implementada (2026-12-18), pendiente verificación en AWS |
 | [010-05](specs_funcionalidad/010-despliegue-aws/010-05-base-datos-lambda.md) | Base de datos para Lambda | implementada (2026-12-18), pendiente verificación en AWS |
 | [010-06](specs_funcionalidad/010-despliegue-aws/010-06-ci-cd-oidc.md) | CI/CD con OIDC | implementada (2026-12-18), pendiente verificación en AWS |
-| [010-07](specs_funcionalidad/010-despliegue-aws/010-07-observabilidad-rollback.md) | Observabilidad, límites y rollback | borrador |
+| [010-07](specs_funcionalidad/010-despliegue-aws/010-07-observabilidad-rollback.md) | Observabilidad, límites y rollback | implementada (2026-12-18), pendiente verificación en AWS |
