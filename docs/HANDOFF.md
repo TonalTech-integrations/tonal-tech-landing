@@ -1,14 +1,14 @@
 # Handoff — tonal-tech-landing
 
-- **Fecha del handoff:** 2026-10-01 (creado 2026-09-24)
+- **Fecha del handoff:** 2026-12-18 (creado 2026-09-24)
 - **Propósito:** Retomar el trabajo en otra sesión sin perder contexto.
 - **Autor del proyecto:** Erick Marin
 
 ## 0. ATENCIÓN — Estado actual (leer primero)
 
-**Fase del ciclo:** **Codificación de la spec 002** (leads y cotizaciones B2B), aprobada junto con la 003 el 2026-10-01. **002-01/02/03 ya implementadas** con TDD (28 tests nuevos; 66/66 backend pasan). Siguiente: 002-04 (`PATCH /admin/leads/{id}` — transiciones de estado y asignación de agente). Metodología SDD + TDD Vanilla.
+**Fase del ciclo:** **spec 010 completa en código** (despliegue AWS: landing en S3 + CloudFront, backend en API Gateway + Lambda). Las 7 sub-specs 010-01 a 010-07 están implementadas y verificadas en local con **177/177 tests backend** y **15/15 frontend**. **Nada se ha desplegado en AWS**: faltan crear los 5 stacks de CloudFormation y verificar los criterios de infraestructura. Metodología SDD + TDD Vanilla.
 
-**Restricción de sesión vigente (fijada por el usuario el 2026-09-24):** solo se puede **editar** archivos dentro de `/home/idi_001/Documents/Proyects/Tona/tonal-tech-landing`. Se pueden **leer** archivos de otros proyectos pero nunca editarlos.
+**Restricción de sesión vigente (fijada por el usuario el 2026-09-24):** solo se puede **editar** archivos dentro de `/home/danh/Documentos/PROYECTOS/LandingPage`. Se pueden **leer** archivos de otros proyectos pero nunca editarlos.
 
 Qué se hizo (2026-09-24 a 2026-09-29):
 
@@ -24,6 +24,7 @@ Qué se hizo (2026-09-24 a 2026-09-29):
 5. **002 y 003 aprobadas (2026-10-01)** con 4 decisiones registradas en 002 §5.3/§7: `quote_params` se crea con el lead (`version=1`); tests de frontend colocados (`components/*.test.tsx`, no `__tests__/`); tras 003 la tarjeta Labs navega a `/labs` y deja de abrir el panel; orden: 002 completa antes que 003.
 6. **002-01 implementada (2026-10-01):** `POST /leads` público (`backend/routers/leads.py`); modelos `Lead` y `QuoteParams` en `persistence.py` (`status` como String, no enum nativo — lección de `purchasestatus`); schemas `LeadCreate`/`LeadCreatedResponse` en `backend/schemas.py` (`SERVICE_CATEGORIES`, `COMPANY_SIZES`); respuesta sin `message` ni `assigned_agent_id`. 12 tests en `backend/tests/test_leads_crear_lead_publico.py`. Para correr pytest en esta máquina se creó `.venv/` en la raíz (python3.12; añadido a `.gitignore`): `.venv/bin/python -m pytest backend/tests -q`.
 7. **002-02 implementada (2026-10-01):** `GET /admin/leads` con filtros combinables (`status`, `service_category`, rango `from`/`to` por `created_at`), paginación (`page`/`page_size`, máx. 100 → 422) y orden `created_at desc`. `list_leads()` en `persistence.py` (con `func.count` para `total`), `admin_router` (prefijo `/admin`) en `backend/routers/leads.py` reutilizando `require_admin` del router admin. 10 tests en `backend/tests/test_leads_listar_admin.py` (incluye caso borde `page` fuera de rango → lista vacía). **60/60 backend pasan**.
+8. **Spec 010 implementada completa (2026-12-18):** 7 sub-specs, 5 commits, 177/177 tests backend. Detalle en §6.4. Nada desplegado en AWS.
 
 ## 1. ¿Qué es el proyecto?
 
@@ -31,8 +32,8 @@ Landing page + plataforma B2B de **Tonal-Tech** (empresa de tecnología). Es la 
 
 ## 2. Ubicación y entorno
 
-- **Ruta base:** `/home/idi_001/Documents/Proyects/Tona/tonal-tech-landing`
-- **Entorno:** WSL2 (Linux), bash. **Sí es repositorio git** (tiene `.git/`).
+- **Ruta base:** `/home/danh/Documentos/PROYECTOS/LandingPage`
+- **Entorno:** Linux (CachyOS), bash. **Sí es repositorio git**; rama de trabajo `develop`, remoto `origin` = `TonalTech-integrations/tonal-tech-landing`.
 - **Stack:** Next.js 16.3 + React 19 + TS estricto (frontend, **export estático** a GitHub Pages) · FastAPI + SQLAlchemy + Pydantic v2 (backend) · PostgreSQL prod / SQLite dev · Stripe Checkout + webhooks · AWS S3 (URLs pre-firmadas) · Docker/Podman.
 
 ### Estructura relevante
@@ -58,11 +59,15 @@ tonal-tech-landing/
 │       └── README.md                         ← guía de uso de specs (SDD + TDD Vanilla)
 ├── app/         (Next.js: page.tsx landing, academy/, success/; NO hay /admin ni /labs)
 ├── components/  (lead-panel.tsx, service-grid.tsx, site-header.tsx, academy/*, ...)
-├── backend/     (FastAPI: main.py, config.py, schemas.py, routers/{auth,courses,payments,videos,admin}.py,
-│                 services/{persistence,stripe,storage}.py — 5 tablas + enrollments/purchases/progress)
+├── backend/     (FastAPI: main.py, config.py, schemas.py, lambda_handler.py, routers/{auth,courses,payments,videos,admin,leads}.py,
+│                 services/{persistence,stripe,storage}.py, scripts/init_db.py — 5 tablas + enrollments/purchases/progress)
 ├── lib/         (api.ts cliente HTTP+JWT, tonal-data.ts; products.ts eliminado en 007(d))
+├── infra/       (despliegue AWS: cloudformation/{frontend,backend,api,oidc,observability}.yaml,
+│                 cloudfront/rewrite-index.js, scripts/{deploy-frontend,deploy-api,seed-parameters,package-lambda,rollback-lambda,rollback-frontend}.sh)
 ├── Dockerfile.frontend / backend/Dockerfile / podman-compose.yml  (endurecidos en 007(f): nginx sirve out/, uvicorn sin --reload, no-root)
-└── .github/workflows/deploy.yml  (jobs: backend-tests, frontend-checks [lint+typecheck+test], backend-image; deploy depende de los tres)
+└── .github/workflows/
+    ├── deploy.yml      (GitHub Pages: backend-tests, frontend-checks [lint+typecheck+test], backend-image; respaldo)
+    └── deploy-aws.yml  (AWS con OIDC: 7 jobs hasta smoke con rollback del alias)
 ```
 
 ## 3. Decisiones ya tomadas
@@ -135,16 +140,70 @@ tonal-tech-landing/
 - **Conflicto declarado:** la 010 reemplaza R3 y R4 de la 009 (GitHub Pages y contenedor). Al aprobar la 010 hay que actualizar 009 §5.1 y §5.2.
 - **Siguiente paso:** las 7 sub-specs están implementadas; falta crear los stacks `frontend.yaml`, `backend.yaml`, `api.yaml`, `oidc.yaml` y `observability.yaml` en AWS y verificar los criterios de infraestructura pendientes.
 
+### 6.4 HECHO (2026-12-18): spec 010 implementada de punta a punta
+
+Cinco commits en `develop`, todos sincronizados con `origin/develop`:
+
+| Commit | Contenido |
+|---|---|
+| `e955db2` | `feat[backend]`: adaptador Lambda con Mangum y empaquetado (010-02) |
+| `57e731d` | `feat[infra]`: rol IAM de mínimo privilegio y configuración sin claves (010-03, 010-04) |
+| `182b6f0` | `feat[backend]`: pool de base de datos acotado para Lambda (010-05) |
+| `532808a` | `feat[ci]`: pipeline de despliegue a AWS con OIDC (010-06) |
+| `93ef334` | `feat[infra]`: alarmas CloudWatch y rollback registrado (010-07) |
+
+**Artefactos por sub-spec:**
+
+| Sub-spec | Archivos | Verificación |
+|---|---|---|
+| 010-01 | `next.config.mjs`, `next.config.test.ts`, `infra/cloudformation/frontend.yaml`, `infra/cloudfront/rewrite-index.js`, `infra/scripts/deploy-frontend.sh` | 4 tests; build sin `/tonal-tech-landing` |
+| 010-02 | `backend/lambda_handler.py`, `backend/scripts/init_db.py`, `backend/requirements-lambda.txt`, `infra/scripts/package-lambda.sh` | 10 tests; zip arm64 de 19 MB ejecutado desde el artefacto extraído |
+| 010-03 | `infra/cloudformation/api.yaml`, `infra/scripts/deploy-api.sh` | 14 tests de plantilla y handler |
+| 010-04 | `backend/config.py`, `backend/services/storage.py`, `infra/cloudformation/backend.yaml`, `infra/scripts/seed-parameters.sh` | 18 tests |
+| 010-05 | `backend/services/persistence.py` (`build_engine`), validación SQLite en `prod` | 11 tests |
+| 010-06 | `.github/workflows/deploy-aws.yml`, `infra/cloudformation/oidc.yaml` | 22 tests estructurales |
+| 010-07 | `infra/cloudformation/observability.yaml`, `infra/scripts/rollback-lambda.sh`, `infra/scripts/rollback-frontend.sh` | 21 tests |
+
+**Cambios de comportamiento que afectan al desarrollo local:**
+
+- `init_db()` **ya no corre en el arranque**. Antes de `uvicorn` hay que ejecutar `python -m backend.scripts.init_db`.
+- `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY` son **opcionales**; sin ellas `boto3` usa la cadena por defecto (rol del Lambda en AWS, perfil local en dev).
+- `ENVIRONMENT=prod` rechaza `PAYMENTS_MOCK=true`, `CORS_ORIGINS=*` y `DATABASE_URL` con SQLite.
+- El engine usa `pool_size=1`, `max_overflow=0`, `pool_pre_ping` y `pool_recycle=300` en `staging`/`prod`; `StaticPool` solo para SQLite `:memory:`.
+- Mangum devuelve 500 en texto plano; se añadió un manejador global que responde `{"detail": "Internal Server Error"}` en JSON.
+- `out/`, `build/`, `tsconfig.tsbuildinfo` y los `__pycache__/*.pyc` dejaron de versionarse.
+
+**Trampas encontradas (no repetirlas):**
+
+1. `Timeout: !Ref Timeout` en CloudFormation se parsea como diccionario; validar el parámetro (`Default`/`MaxValue`), no la propiedad resuelta.
+2. SQLAlchemy fusiona `connect_args` en el closure del pool, no en `dialect.create_connect_args`.
+3. `StaticPool` en SQLite comparte una conexión entre hilos y rompe los tests de concurrencia.
+4. PyYAML parsea la clave `on:` de GitHub Actions como booleano `True`; leer `workflow[True]` con respaldo en `workflow["on"]`.
+5. El preflight de Starlette exige `Access-Control-Request-Method` además de `Origin`.
+6. El 401 de `/admin/*` usa el mensaje de `HTTPBearer` (`Not authenticated`), no el de `auth.py`.
+
+**Pendiente real (nada de esto está hecho):**
+
+1. Crear los 5 stacks en AWS en este orden: `frontend.yaml` → `backend.yaml` → `api.yaml` → `oidc.yaml` → `observability.yaml`.
+2. Sembrar los secretos con `infra/scripts/seed-parameters.sh` antes de desplegar `backend.yaml` (usa `{{resolve:ssm-secure:...}}`).
+3. Configurar las 8 variables y 5 secrets por environment en GitHub Actions (`infra/README.md` §9).
+4. Ejecutar el pipeline y verificar los criterios de infraestructura abiertos de 010-01, 010-03, 010-04, 010-06 y 010-07.
+5. Decidir el pooler de PostgreSQL (RDS Proxy, Aurora Serverless v2 o externo) antes de producción.
+6. Actualizar 009 §5.1 y §5.2, que siguen describiendo GitHub Pages y contenedores.
+7. Retirar `deploy.yml` (GitHub Pages) cuando AWS esté verificado; hoy se conserva como respaldo.
+8. `actionlint` no está instalado y el gate rechazó descargarlo: la validación del workflow es estructural, no con el linter oficial.
+
 ### Comandos de verificación rápida
 
 ```bash
-cd /home/idi_001/Documents/Proyects/Tona/tonal-tech-landing
-ls docs/specs/                    # deben existir 001..009
+cd /home/danh/Documentos/PROYECTOS/LandingPage
+ls docs/specs/                    # deben existir 001..010
 pnpm typecheck                    # frontend (script en package.json)
 pnpm run lint                     # 0 errores/0 avisos
-pnpm test                         # 11 passed a 2026-10-01 (vitest)
+pnpm test                         # 15 passed a 2026-12-18 (vitest)
 # backend: venv local en .venv/ (raíz, ignorado por git); recrear con: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements-dev.txt
-.venv/bin/python -m pytest backend/tests -q   # 66 passed a 2026-10-01
+.venv/bin/python -m pytest backend/tests -q   # 177 passed a 2026-12-18
+python -m backend.scripts.init_db             # obligatorio antes de uvicorn (ya no corre en startup)
 ```
 
 ## 7. Cómo retomar esta sesión
