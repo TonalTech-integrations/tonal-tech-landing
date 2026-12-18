@@ -88,9 +88,13 @@ Resources:
             Statement:
               - Effect: Allow
                 Action:
-                  - ssm:GetParameter
                   - ssm:GetParameters
-                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/*'
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/stripe/secret-key'
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/stripe/webhook-secret'
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/stripe/price-id'
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/jwt/secret-key'
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/tonal-tech/${Environment}/database/url'
       Tags:
         - Key: Project
           Value: tonal-tech-landing
@@ -113,16 +117,10 @@ Resources:
       Environment:
         Variables:
           ENVIRONMENT: !Ref Environment
-          AWS_REGION: !Ref AWS::Region
           AWS_S3_BUCKET: !Ref VideosBucketName
           CORS_ORIGINS: !Ref CorsOrigins
           APP_URL: !Ref AppUrl
           PAYMENTS_MOCK: 'false'
-          STRIPE_SECRET_KEY: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/stripe/secret-key}}'
-          STRIPE_WEBHOOK_SECRET: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/stripe/webhook-secret}}'
-          STRIPE_PRICE_ID: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/stripe/price-id}}'
-          JWT_SECRET_KEY: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/jwt/secret-key}}'
-          DATABASE_URL: !Sub '{{resolve:ssm-secure:/tonal-tech/${Environment}/database/url}}'
       Tags:
         - Key: Project
           Value: tonal-tech-landing

@@ -128,13 +128,26 @@ USUARIO
 
 ### 5.5 Configuración y secretos
 
-Variables de entorno del Lambda (solo nombres):
+Variables de entorno del Lambda (solo nombres, ninguna con valor secreto):
 
-`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`, `AWS_REGION`, `AWS_S3_BUCKET`, `CORS_ORIGINS`, `DATABASE_URL`, `APP_URL`, `PAYMENTS_MOCK`, `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`.
+`ENVIRONMENT`, `AWS_S3_BUCKET`, `CORS_ORIGINS`, `APP_URL`, `PAYMENTS_MOCK`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`.
 
-- Los valores sensibles se leen de SSM Parameter Store (`SecureString`) o Secrets Manager y se inyectan como variables de entorno en el despliegue; nunca se escriben en el repositorio ni en el zip.
+- `AWS_REGION` no se declara: es una variable reservada por Lambda y la establece el runtime.
+- Los 5 secretos **no se inyectan en el despliegue**. `backend/config.py` los lee en runtime desde SSM Parameter Store como `SecureString`, con una sola llamada `ssm:GetParameters` (`WithDecryption=True`) por ambiente en el arranque frío:
+
+  | Parámetro | Campo de `Settings` |
+  |-----------|---------------------|
+  | `/tonal-tech/<ambiente>/stripe/secret-key` | `stripe_secret_key` |
+  | `/tonal-tech/<ambiente>/stripe/webhook-secret` | `stripe_webhook_secret` |
+  | `/tonal-tech/<ambiente>/stripe/price-id` | `stripe_price_id` |
+  | `/tonal-tech/<ambiente>/jwt/secret-key` | `jwt_secret_key` |
+  | `/tonal-tech/<ambiente>/database/url` | `database_url` |
+
+- El mapeo es por `Name`, no por orden de respuesta; cada parámetro debe existir, ser `SecureString` y no estar vacío. Cualquier desviación aborta el arranque sin caer en variables de entorno alternativas y sin exponer valores ni mensajes del SDK.
+- La lectura solo ocurre en Lambda (`AWS_LAMBDA_FUNCTION_NAME` presente) y exige `ENVIRONMENT` en `staging` o `prod`. En dev se sigue usando `.env`.
+- **Rotación:** el valor nuevo se toma en el siguiente arranque frío; no hace falta redesplegar ni reiniciar el stack, basta con actualizar el parámetro.
 - `AWS_ACCESS_KEY_ID` y `AWS_SECRET_ACCESS_KEY` **no se definen**: `boto3` usa la cadena de credenciales por defecto y toma el rol del Lambda.
-- `backend/config.py` debe aceptar ambas claves como opcionales y `backend/services/storage.py` solo pasarlas al cliente cuando existan.
+- `backend/config.py` acepta ambas claves como opcionales y `backend/services/storage.py` solo las pasa al cliente cuando existen.
 - `PAYMENTS_MOCK=false` obligatorio en producción (coherente con 009 §8.1).
 
 ### 5.6 Base de datos
@@ -242,10 +255,10 @@ Orden recomendado: **010-01 primero** (deja la landing publicada y verificable),
 
 ### 8.5 Configuración y secretos
 
-- **Entrada:** variables de entorno del Lambda + SSM/Secrets Manager.
-- **Salida:** `Settings` válidas al primer uso.
-- **Reglas:** claves AWS estáticas opcionales; `PAYMENTS_MOCK=false` en prod; `JWT_SECRET_KEY` obligatoria; error de arranque nombra la variable faltante.
-- **Casos borde:** variable ausente; valor vacío; secreto rotado sin redeploy (se lee en cada cold start).
+- **Entrada:** variables de entorno del Lambda + una lectura `ssm:GetParameters` de los 5 `SecureString` del ambiente.
+- **Salida:** `Settings` válidas al primer uso, con una sola llamada a SSM por ambiente y arranque frío.
+- **Reglas:** claves AWS estáticas opcionales; `PAYMENTS_MOCK=false` en prod; `JWT_SECRET_KEY` obligatoria; error de arranque nombra la variable o el parámetro faltante; sin valores ni errores del SDK en el mensaje; sin inyección de secretos en el despliegue.
+- **Casos borde:** variable ausente; valor vacío; parámetro ausente, vacío o que no sea `SecureString`; respuesta de SSM en orden distinto al solicitado; secreto rotado sin redeploy (se lee en cada cold start).
 
 ### 8.6 Base de datos
 

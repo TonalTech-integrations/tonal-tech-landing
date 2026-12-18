@@ -129,6 +129,8 @@ JWT_SECRET_KEY=... DATABASE_URL=... \
 
 Crea `/tonal-tech/<ambiente>/{stripe/secret-key,stripe/webhook-secret,stripe/price-id,jwt/secret-key,database/url}`. Los valores se leen de variables de entorno y nunca se imprimen.
 
+El Lambda **no** recibe esos valores como variables de entorno: `backend/config.py` los lee en runtime con una sola llamada `ssm:GetParameters(WithDecryption=True)` por ambiente en el arranque frío, mapea por `Name` y exige `SecureString` no vacío. Si falta un parámetro o la lectura falla, el arranque se aborta sin caer en variables de entorno alternativas. Rotar un secreto es actualizar el parámetro: el valor nuevo se toma en el siguiente arranque frío, sin redesplegar.
+
 La plantilla `infra/cloudformation/backend.yaml` despliega el Lambda con su rol:
 
 ```bash
@@ -143,7 +145,7 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_IAM
 ```
 
-El rol solo permite `s3:GetObject`/`s3:PutObject` sobre el bucket de videos, `logs:CreateLogStream`/`logs:PutLogEvents` sobre su log group y `ssm:GetParameter(s)` sobre `/tonal-tech/<ambiente>/*`. No hay claves AWS estáticas: el Lambda usa el rol de ejecución.
+El rol solo permite `s3:GetObject`/`s3:PutObject` sobre el bucket de videos, `logs:CreateLogStream`/`logs:PutLogEvents` sobre su log group y `ssm:GetParameters` sobre las 5 ARN exactas de `/tonal-tech/<ambiente>/...`. No hay claves AWS estáticas: el Lambda usa el rol de ejecución. `AWS_REGION` no se declara porque es una variable reservada por Lambda.
 
 ## 8. Base de datos y pooler
 

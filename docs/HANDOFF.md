@@ -185,7 +185,7 @@ Cinco commits en `develop`, todos sincronizados con `origin/develop`:
 **Pendiente real (nada de esto está hecho):**
 
 1. Crear los 5 stacks en AWS en este orden: `frontend.yaml` → `backend.yaml` → `api.yaml` → `oidc.yaml` → `observability.yaml`.
-2. Sembrar los secretos con `infra/scripts/seed-parameters.sh` antes de desplegar `backend.yaml` (usa `{{resolve:ssm-secure:...}}`).
+2. Sembrar los secretos con `infra/scripts/seed-parameters.sh` antes de desplegar `backend.yaml` (el Lambda los lee en runtime con `ssm:GetParameters`; no se inyectan en el despliegue).
 3. Configurar las 8 variables y 5 secrets por environment en GitHub Actions (`infra/README.md` §9).
 4. Ejecutar el pipeline y verificar los criterios de infraestructura abiertos de 010-01, 010-03, 010-04, 010-06 y 010-07.
 5. Decidir el pooler de PostgreSQL (RDS Proxy, Aurora Serverless v2 o externo) antes de producción.

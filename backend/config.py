@@ -1,8 +1,10 @@
+import functools
 import os
 from pathlib import Path
 from typing import List
 
-from pydantic import Field, field_validator, model_validator
+import boto3
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 REQUIRED_ENV_VARS = {
@@ -12,6 +14,16 @@ REQUIRED_ENV_VARS = {
     "aws_s3_bucket": "AWS_S3_BUCKET",
     "jwt_secret_key": "JWT_SECRET_KEY",
 }
+
+SSM_PARAMETER_PATHS = {
+    "stripe_secret_key": "/tonal-tech/{environment}/stripe/secret-key",
+    "stripe_webhook_secret": "/tonal-tech/{environment}/stripe/webhook-secret",
+    "stripe_price_id": "/tonal-tech/{environment}/stripe/price-id",
+    "jwt_secret_key": "/tonal-tech/{environment}/jwt/secret-key",
+    "database_url": "/tonal-tech/{environment}/database/url",
+}
+
+LAMBDA_ENVIRONMENTS = ("staging", "prod")
 
 
 class Settings(BaseSettings):
@@ -74,5 +86,57 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
 
+@functools.cache
+def _load_ssm_parameters(environment: str) -> dict[str, str]:
+    names = [
+        path.format(environment=environment) for path in SSM_PARAMETER_PATHS.values()
+    ]
+    try:
+        response = boto3.client("ssm").get_parameters(Names=names, WithDecryption=True)
+    except Exception:
+        raise RuntimeError(
+            f"No se pudieron leer los parametros SSM del ambiente {environment}"
+        ) from None
+
+    by_name = {
+        parameter.get("Name"): parameter
+        for parameter in response.get("Parameters") or []
+    }
+
+    values = {}
+    for field_name, path in SSM_PARAMETER_PATHS.items():
+        name = path.format(environment=environment)
+        parameter = by_name.get(name)
+        if parameter is None:
+            raise RuntimeError(f"Parametro SSM ausente: {name}")
+        if parameter.get("Type") != "SecureString":
+            raise RuntimeError(f"Parametro SSM sin cifrado SecureString: {name}")
+        value = parameter.get("Value")
+        if not isinstance(value, str) or not value.strip():
+            raise RuntimeError(f"Parametro SSM vacio: {name}")
+        values[field_name] = value
+
+    return values
+
+
+def _lambda_settings_kwargs() -> dict[str, str]:
+    environment = os.environ.get("ENVIRONMENT", "").strip().lower()
+    if environment not in LAMBDA_ENVIRONMENTS:
+        raise RuntimeError(
+            "ENVIRONMENT debe ser staging o prod cuando corre en Lambda"
+        )
+    return _load_ssm_parameters(environment)
+
+
+def _validation_summary(error: ValidationError) -> str:
+    return "; ".join(entry.get("msg", "") for entry in error.errors())
+
+
 def get_settings() -> Settings:
-    return Settings()
+    if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        return Settings()
+
+    try:
+        return Settings(**_lambda_settings_kwargs())
+    except ValidationError as error:
+        raise RuntimeError(_validation_summary(error)) from None
