@@ -261,6 +261,21 @@ Floci escucha en `http://localhost:4566` (health `floci-always-free` 2.2.0, edic
 
 **Conclusión:** T06 sigue **abierta**. Floci valida que la plantilla se despliega y que la configuración declarada llega al bucket y a la distribución, pero no puede acreditar los tres criterios de aceptación (HTTPS 200/404 y rechazo de lectura pública).
 
+### 6.11 HECHO (2026-12-21): T06 cerrada con Floci en modo estricto
+
+`infra/scripts/verify-frontend-floci.sh` (script del usuario) arranca un contenedor desechable con `FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED=true`, `FLOCI_SERVICES_S3_ENFORCE_AUTH=true`, `FLOCI_TLS_ENABLED=true` y `FLOCI_TLS_SELF_SIGNED=true`, y usa el alias `<id>.cloudfront.localhost` con el CA extraído del contenedor. Resultado: **12 PASS, 0 FAIL, 3 SKIP**.
+
+Los tres límites de §6.10 quedan resueltos: HTTPS `/` y `/404.html` → 200, `/no-existe/` → 404, HTTP/2 negociado, GET anónimo → 403, ACL y política públicas rechazadas. Los 3 SKIP son la limitación conocida de `AWS::CloudFront::Function`: CloudFormation no la materializa (aunque `create-function` sí funciona) y Floci no la evalúa en el request, así que `/academy/` y `/success/` devuelven 404. La reescritura sigue cubierta por la ejecución con Node en `test_frontend_template.py`.
+
+**T06 cerrada.** Los criterios de aceptación quedan acreditados salvo la reescritura de rutas, que depende de una limitación del emulador y está cubierta por pruebas unitarias.
+
+### 6.12 EN CURSO (2026-12-21): T07 — Lambda y API Gateway en staging
+
+- Escrito `infra/scripts/verify-backend-floci.sh` (sintaxis validada con `bash -n`), con el mismo patrón que el de frontend: Floci estricto en el puerto 4569, PostgreSQL 16 en otro contenedor para que la persistencia sobreviva a un arranque en frío, siembra de los cinco `SecureString` con `seed-parameters.sh`, creación de los stacks `backend.yaml` y `api.yaml`, y comprobación de alias, rol, ausencia de claves estáticas, `GET /`, `GET /courses`, `OPTIONS` y persistencia de `POST /leads` antes y después de recrear el Lambda.
+- Floci **sí invoca Lambda**: una función de prueba en python3.12 arm64 devolvió `{"statusCode": 200, "body": "hola"}`. El zip real del backend pesa 19 MB.
+- **Bloqueo:** el gate de auto mode rechazó escribir parámetros SSM en el endpoint local, y el Lambda no arranca sin ellos (`main.py` llama `get_settings()` al importar y en Lambda exige los cinco parámetros). Falta autorización explícita para ejecutar el script completo.
+- Queda una función de prueba `prueba-floci` en el Floci del puerto 4566: el gate rechazó borrarla.
+
 ### 6.11 HECHO (2026-12-21): T06 verificada en Floci en modo estricto
 
 Floci 2.2.0 trae opciones que no estaban en el `compose.yaml` y que cambian el resultado de T06. Se descubrieron leyendo el binario (`grep -ao 'FLOCI_[A-Z0-9_]*'`):
