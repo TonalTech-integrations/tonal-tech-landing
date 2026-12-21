@@ -1,6 +1,6 @@
 # Handoff — tonal-tech-landing
 
-- **Fecha del handoff:** 2026-12-18 (creado 2026-09-24)
+- **Fecha del handoff:** 2026-12-21 (creado 2026-09-24)
 - **Propósito:** Retomar el trabajo en otra sesión sin perder contexto.
 - **Autor del proyecto:** Erick Marin
 
@@ -192,6 +192,15 @@ Cinco commits en `develop`, todos sincronizados con `origin/develop`:
 6. Actualizar 009 §5.1 y §5.2, que siguen describiendo GitHub Pages y contenedores.
 7. Retirar `deploy.yml` (GitHub Pages) cuando AWS esté verificado; hoy se conserva como respaldo.
 8. `actionlint` no está instalado y el gate rechazó descargarlo: la validación del workflow es estructural, no con el linter oficial.
+
+### 6.5 HECHO (2026-12-21): T02 — condiciones de DNS y certificados
+
+- `infra/cloudformation/api.yaml` y `frontend.yaml`: `AllowedPattern` en `DomainName` (sin espacios) y en `CertificateArn` (ARN de ACM con región y cuenta válidas; en `frontend.yaml` solo `us-east-1`, que es la única región que acepta CloudFront). Reglas `DomainAndCertificate` (dominio y certificado juntos) y, en `api.yaml`, `ZoneRequiresDomain` (`HostedZoneId` exige `DomainName`).
+- `HasCustomDomain` pasa a exigir dominio **y** certificado; `HasHostedZone` exige además la zona. Así ninguna combinación incompleta llega a crear un recurso a medias.
+- `backend/tests/test_api_gateway_template.py`: dos tests parametrizados sobre ambas plantillas que evalúan las reglas y condiciones en las 8 (api) y 4 (frontend) combinaciones, y validan los `AllowedPattern` contra ARNs reales e inválidos.
+- Verificado 2026-12-21: `cfn-lint` 1.64.0 sobre las cinco plantillas → **0 hallazgos, exit 0**; `pytest backend/tests` → **202 passed**; `pnpm run lint`, `pnpm typecheck` → 0; `pnpm test` → **15 passed**.
+- `cfn-lint` quedó instalado en `.venv/` (no es dependencia del repo): `.venv/bin/cfn-lint infra/cloudformation/*.yaml`.
+- Sigue bloqueado T03 en su parte de `actionlint`: el gate rechazó descargar el binario.
 
 ### Comandos de verificación rápida
 

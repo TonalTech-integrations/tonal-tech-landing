@@ -1,4 +1,6 @@
 import json
+import re
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -57,6 +59,68 @@ def build_event(method: str, path: str, headers: dict | None = None, body: str |
         "body": body,
         "isBase64Encoded": False,
     }
+
+
+@pytest.fixture(params=["api.yaml", "frontend.yaml"])
+def domain_template(request):
+    return yaml.load(TEMPLATE.with_name(request.param).read_text(encoding="utf-8"), Loader=CfnLoader)
+
+
+def test_domain_rules_and_conditions(domain_template):
+    parameters = domain_template["Parameters"]
+    conditions = domain_template["Conditions"]
+    has_zone = "HostedZoneId" in parameters
+    keys = ["DomainName", "CertificateArn"] + (["HostedZoneId"] if has_zone else [])
+    assert all(parameters[key]["Default"] == "" for key in keys)
+
+    def evaluate(expr):
+        if not isinstance(expr, dict):
+            return expr
+        op, value = next(iter(expr.items()))
+        if op == "!Ref":
+            return params[value]
+        if op == "!Condition":
+            return evaluate(conditions[value])
+        args = [evaluate(item) for item in value]
+        if op == "!Equals":
+            return args[0] == args[1]
+        if op == "!Not":
+            return not args[0]
+        if op == "!And":
+            return all(args)
+        assert op == "!Or"
+        return any(args)
+
+    for values in product(["", "present"], repeat=len(keys)):
+        params = dict(zip(keys, values))
+        domain, cert = map(bool, values[:2])
+        zone = bool(params.get("HostedZoneId"))
+        accepted = all(
+            evaluate(assertion["Assert"])
+            for rule in domain_template["Rules"].values()
+            if evaluate(rule.get("RuleCondition", True))
+            for assertion in rule["Assertions"]
+        )
+        assert accepted == (domain == cert and (not zone or domain)), params
+        assert evaluate(conditions["HasCustomDomain"]) == (domain and cert), params
+        if has_zone:
+            assert evaluate(conditions["HasHostedZone"]) == (domain and cert and zone), params
+            assert domain_template["Resources"]["ApiDnsRecord"]["Condition"] == "HasHostedZone"
+
+
+def test_domain_parameter_patterns(domain_template):
+    parameters = domain_template["Parameters"]
+    domain = re.compile(parameters["DomainName"]["AllowedPattern"])
+    cert = re.compile(parameters["CertificateArn"]["AllowedPattern"])
+    arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-abcd-4321-abcd-123456789012"
+    assert domain.fullmatch("") and domain.fullmatch("api.example.com")
+    assert not domain.fullmatch("api .example.com")
+    assert cert.fullmatch("") and cert.fullmatch(arn)
+    assert bool(cert.fullmatch(arn.replace("us-east-1", "mx-central-1"))) == ("HostedZoneId" in parameters)
+    assert not cert.fullmatch(arn.replace("us-east-1", "us-east-9"))
+    assert not cert.fullmatch(arn.replace(":123456789012:", ":1234:"))
+    assert not cert.fullmatch(arn[:-1])
+    assert not cert.fullmatch(arn.replace("abcd", "zzzz"))
 
 
 def test_template_is_valid_yaml(resources):

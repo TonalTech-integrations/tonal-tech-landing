@@ -13,11 +13,13 @@ Parameters:
   DomainName:
     Type: String
     Default: ''
+    AllowedPattern: '^\S*$'
     Description: Dominio propio del sitio. Vacio usa el dominio de CloudFront.
 
   CertificateArn:
     Type: String
     Default: ''
+    AllowedPattern: '^(?:arn:aws:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?$'
     Description: ARN del certificado ACM en us-east-1. Obligatorio si DomainName no esta vacio.
 
   PriceClass:
@@ -28,8 +30,18 @@ Parameters:
       - PriceClass_200
       - PriceClass_All
 
+Rules:
+  DomainAndCertificate:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref DomainName, ''], !Equals [!Ref CertificateArn, '']]
+          - !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']]]
+        AssertDescription: DomainName y CertificateArn deben indicarse juntos.
+
 Conditions:
-  HasCustomDomain: !Not [!Equals [!Ref DomainName, '']]
+  HasCustomDomain: !And
+    - !Not [!Equals [!Ref DomainName, '']]
+    - !Not [!Equals [!Ref CertificateArn, '']]
 
 Resources:
   SiteBucket:

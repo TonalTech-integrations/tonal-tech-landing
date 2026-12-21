@@ -21,11 +21,13 @@ Parameters:
   DomainName:
     Type: String
     Default: ''
+    AllowedPattern: '^\S*$'
     Description: Dominio propio de la API (api.example.com). Vacio usa el dominio de API Gateway.
 
   CertificateArn:
     Type: String
     Default: ''
+    AllowedPattern: '^(?:arn:aws:acm:(?:af-south-1|ap-(?:east-[12]|northeast-[1-3]|south-[12]|southeast-[1-7])|ca-(?:central|west)-1|eu-(?:central-[12]|north-1|south-[12]|west-[1-3])|il-central-1|me-(?:central|south)-1|mx-central-1|sa-(?:east|west)-1|us-(?:east|west)-[12]):[0-9]{12}:certificate/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?$'
     Description: ARN del certificado ACM en la misma region de la API. Obligatorio si DomainName no esta vacio.
 
   HostedZoneId:
@@ -33,9 +35,26 @@ Parameters:
     Default: ''
     Description: ID de la zona Route53 para crear el alias. Vacio no crea registro DNS.
 
+Rules:
+  DomainAndCertificate:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref DomainName, ''], !Equals [!Ref CertificateArn, '']]
+          - !And [!Not [!Equals [!Ref DomainName, '']], !Not [!Equals [!Ref CertificateArn, '']]]
+        AssertDescription: DomainName y CertificateArn deben indicarse juntos.
+  ZoneRequiresDomain:
+    RuleCondition: !Not [!Equals [!Ref HostedZoneId, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DomainName, '']]
+        AssertDescription: HostedZoneId requiere DomainName.
+
 Conditions:
-  HasCustomDomain: !Not [!Equals [!Ref DomainName, '']]
-  HasHostedZone: !Not [!Equals [!Ref HostedZoneId, '']]
+  HasCustomDomain: !And
+    - !Not [!Equals [!Ref DomainName, '']]
+    - !Not [!Equals [!Ref CertificateArn, '']]
+  HasHostedZone: !And
+    - !Condition HasCustomDomain
+    - !Not [!Equals [!Ref HostedZoneId, '']]
 
 Resources:
   AccessLogGroup:
