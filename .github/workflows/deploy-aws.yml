@@ -308,7 +308,7 @@ jobs:
           PAYLOAD="$(echo "${BODY}" | sed '$d')"
           echo "GET / -> ${STATUS} ${PAYLOAD}"
           test "${STATUS}" = "200"
-          echo "${PAYLOAD}" | grep -q '"status":"ok"'
+          grep -q '"status":"ok"' <<< "${PAYLOAD}"
 
       - name: Check catalog endpoint
         run: |
@@ -333,7 +333,7 @@ jobs:
             -H "Origin: ${{ vars.SITE_URL }}" \
             -H "Access-Control-Request-Method: GET" \
             "${{ vars.API_BASE_URL }}/courses")"
-          echo "${HEADERS}" | grep -qi "access-control-allow-origin"
+          grep -qi "access-control-allow-origin" <<< "${HEADERS}"
 
       - name: Rollback alias on failure
         if: failure()

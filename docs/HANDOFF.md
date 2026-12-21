@@ -200,7 +200,15 @@ Cinco commits en `develop`, todos sincronizados con `origin/develop`:
 - `backend/tests/test_api_gateway_template.py`: dos tests parametrizados sobre ambas plantillas que evalúan las reglas y condiciones en las 8 (api) y 4 (frontend) combinaciones, y validan los `AllowedPattern` contra ARNs reales e inválidos.
 - Verificado 2026-12-21: `cfn-lint` 1.64.0 sobre las cinco plantillas → **0 hallazgos, exit 0**; `pytest backend/tests` → **202 passed**; `pnpm run lint`, `pnpm typecheck` → 0; `pnpm test` → **15 passed**.
 - `cfn-lint` quedó instalado en `.venv/` (no es dependencia del repo): `.venv/bin/cfn-lint infra/cloudformation/*.yaml`.
-- Sigue bloqueado T03 en su parte de `actionlint`: el gate rechazó descargar el binario.
+
+### 6.6 HECHO (2026-12-21): T03 — plantillas y flujo validados con los linters oficiales
+
+- `actionlint` 1.7.7 descargado a `/tmp/actionlint` (autorizado por el usuario; no vive en el repo) y `shellcheck` 0.12.0 vía `shellcheck-py` en `.venv/bin`. Con `PATH="$PWD/.venv/bin:$PATH"` actionlint activa su regla de shell.
+- Primer pase con shellcheck activo: **2 avisos SC2337** en `deploy-aws.yml` (líneas 305 y 330), `echo "${VAR}" | grep -q ...` bajo `pipefail` con riesgo de SIGPIPE. Corregidos con herestring: `grep -q '"status":"ok"' <<< "${PAYLOAD}"` y `grep -qi "access-control-allow-origin" <<< "${HEADERS}"`.
+- Revisión del cambio OIDC (`1a53372`): el `sub` pasó de `ref:refs/heads/main` a `environment:${Environment}`, los jobs que tocan AWS declaran `environment:` y `if: github.ref == 'refs/heads/main'`, y `package-lambda` no configura credenciales. `deploy-lambda` y `smoke` quedan acotados de forma transitiva por `needs` (un job con dependencia omitida se omite); si algún día se quita el `if` de `deploy-frontend`, ese acotamiento se pierde.
+- Verificado 2026-12-21: `actionlint` sobre los 2 workflows → **0 errores, exit 0**; `cfn-lint` sobre las 5 plantillas → **0 hallazgos, exit 0**; `pytest backend/tests` → **202 passed** (30 de `test_ci_workflow.py`); `pnpm run lint`, `pnpm typecheck` → 0; `pnpm test` → **15 passed**.
+- `pyflakes` sigue sin instalarse, así que la regla de Python de actionlint no corre; los workflows no tienen pasos de Python inline, solo `pytest`, así que no aplica.
+- T03 cerrada. Siguiente: T04 (PostgreSQL y conectividad de staging).
 
 ### Comandos de verificación rápida
 
