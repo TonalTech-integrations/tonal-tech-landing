@@ -22,12 +22,11 @@ put_param() {
     exit 1
   fi
 
-  aws ssm put-parameter \
+  AWS_PAGER="" aws ssm put-parameter \
     --name "${PREFIX}/${name}" \
     --value "${value}" \
     --type SecureString \
-    --overwrite \
-    --no-cli-pager > /dev/null
+    --overwrite > /dev/null
 
   echo "OK: ${PREFIX}/${name}"
 }

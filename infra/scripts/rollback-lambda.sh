@@ -43,11 +43,10 @@ if [[ "${TARGET_VERSION}" == "${CURRENT_VERSION}" ]]; then
 fi
 
 echo "==> Alias ${ALIAS_NAME}: ${CURRENT_VERSION} -> ${TARGET_VERSION}"
-aws lambda update-alias \
+AWS_PAGER="" aws lambda update-alias \
   --function-name "${LAMBDA_FUNCTION_NAME}" \
   --name "${ALIAS_NAME}" \
-  --function-version "${TARGET_VERSION}" \
-  --no-cli-pager > /dev/null
+  --function-version "${TARGET_VERSION}" > /dev/null
 
 echo "==> Health check: ${API_BASE_URL}/"
 STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time "${HEALTH_TIMEOUT}" "${API_BASE_URL}/")"

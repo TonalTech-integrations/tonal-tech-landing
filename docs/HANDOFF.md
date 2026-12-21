@@ -276,6 +276,31 @@ Los tres límites de §6.10 quedan resueltos: HTTPS `/` y `/404.html` → 200, `
 - **Bloqueo:** el gate de auto mode rechazó escribir parámetros SSM en el endpoint local, y el Lambda no arranca sin ellos (`main.py` llama `get_settings()` al importar y en Lambda exige los cinco parámetros). Falta autorización explícita para ejecutar el script completo.
 - Queda una función de prueba `prueba-floci` en el Floci del puerto 4566: el gate rechazó borrarla.
 
+### 6.13 HECHO (2026-12-21): T07 cerrada con Floci
+
+`infra/scripts/verify-backend-floci.sh` desplegó `backend.yaml` y `api.yaml` en Floci y ejerció la API de verdad. Dos modos, ambos sin fallos:
+
+| Modo | Resultado |
+|---|---|
+| `FLOCI_VERIFY_IAM_ENFORCEMENT=true` (por defecto) | **10 PASS, 0 FAIL, 2 SKIP** |
+| `FLOCI_VERIFY_IAM_ENFORCEMENT=false` | **16 PASS, 0 FAIL, 0 SKIP** |
+
+Acreditado en ambos: cinco `SecureString` creados por `seed-parameters.sh`, zip publicado en el bucket de artefactos, stack backend en `CREATE_COMPLETE`, alias `live` apuntando a la versión 1, política del rol limitada a los cinco parámetros, ausencia de claves estáticas y stack de API en `CREATE_COMPLETE`.
+
+Con enforcement desactivado, además: `GET /` → 200 con `{"status":"ok"}`, `GET /courses` → 200, `OPTIONS` con `access-control-allow-origin` para el origen de staging, y `POST /leads` persistiendo entre invocaciones (1 → 2) y tras recrear el Lambda (2 → 3) contra PostgreSQL 16 real.
+
+**Tres defectos reales encontrados y corregidos:**
+
+1. `infra/scripts/seed-parameters.sh` y `rollback-lambda.sh` usaban `--no-cli-pager`, que solo existe en awscli v2. Sustituido por `AWS_PAGER=""`, portable en v1 y v2.
+2. `infra/scripts/package-lambda.sh` excluía `*.dist-info/*` del zip. Sin esa metadata el Lambda fallaba al importar con `No package metadata was found for email-validator`. Eliminada la exclusión; el zip pasa de 19 a 20 MB, muy por debajo del límite de 50 MB.
+3. El zip debe coincidir con la arquitectura: la plantilla declara `arm64` y el host es x86_64, así que la verificación local empaqueta con `LAMBDA_PLATFORM=manylinux2014_x86_64`. En AWS el zip debe ser aarch64.
+
+**Detalles del arnés:** Floci necesita `-v /var/run/docker.sock` para lanzar contenedores Lambda; la API se alcanza por `/_aws/execute-api/<id>/$default` porque el host `execute-api` no resuelve; el Lambda recibe `AWS_ENDPOINT_URL` apuntando al contenedor de Floci, inyectado solo por el script; PostgreSQL y Floci comparten la red `tonal-verify` porque el puerto publicado no es alcanzable entre contenedores; el esquema se crea con `backend.scripts.init_db`, que no corre por invocación.
+
+**Limitación de Floci:** con IAM estricto deniega `ssm:GetParameters` porque evalúa el recurso como `parameter/*` y no contra los ARN concretos, así que el Lambda no arranca y los contratos HTTP se omiten. La política del rol se verifica de forma declarativa con `get-role-policy`.
+
+**T07 cerrada.** Siguiente: T08.
+
 ### 6.11 HECHO (2026-12-21): T06 verificada en Floci en modo estricto
 
 Floci 2.2.0 trae opciones que no estaban en el `compose.yaml` y que cambian el resultado de T06. Se descubrieron leyendo el binario (`grep -ao 'FLOCI_[A-Z0-9_]*'`):

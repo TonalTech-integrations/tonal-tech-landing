@@ -46,7 +46,7 @@ find "${BUILD_DIR}" -name ".pytest_cache" -type d -prune -exec rm -rf {} +
 
 echo "==> Empaquetado"
 rm -f "${OUT_ZIP}"
-(cd "${BUILD_DIR}" && zip -qr "${OUT_ZIP}" . -x "*.dist-info/*" "*.pyc")
+(cd "${BUILD_DIR}" && zip -qr "${OUT_ZIP}" . -x "*.pyc")
 
 SIZE_BYTES="$(stat -c%s "${OUT_ZIP}")"
 SIZE_MB="$((SIZE_BYTES / 1024 / 1024))"
