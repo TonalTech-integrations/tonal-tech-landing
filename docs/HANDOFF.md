@@ -226,6 +226,62 @@ Cinco commits en `develop`, todos sincronizados con `origin/develop`:
 - Verificado 2026-12-21: `pytest backend/tests` → **206 passed**; `cfn-lint` → 0; `actionlint` → 0; `pnpm run lint`, `pnpm typecheck` → 0; `pnpm test` → **15 passed**.
 - Sigue pendiente en AWS: crear los buckets, subir el zip y sembrar los cinco `SecureString`. T05 queda cerrada en su parte verificable.
 
+### 6.9 EN CURSO (2026-12-21): T06 bloqueada por falta de credenciales AWS
+
+- `aws sts get-caller-identity` → `Unable to locate credentials`; no hay `~/.aws` ni variables `AWS_*`. T06 a T13 requieren una cuenta real y no se pueden ejecutar en esta máquina.
+- Lo verificable sin AWS quedó cubierto con `backend/tests/test_frontend_template.py` (23 tests): bloqueo de acceso público en el bucket, política que solo admite el principal de CloudFront con `AWS:SourceArn`, `redirect-to-https`, `CustomErrorResponses` 403/404 hacia `/404.html` con TTL 0, OAC con sigv4, `DefaultRootObject`, nombre de bucket por ambiente, `SiteUrl` en HTTPS en ambas ramas y la política de caché.
+- La función de reescritura se **ejecuta** con Node 24 en 8 rutas (`/`, `/academy/`, `/success/`, `/academy`, `/no-existe/`, `/404.html`, `/_next/static/chunk.js`, `/logo.jpg`) en vez de buscar cadenas en el fuente. Además se comprueba que el código inline de la plantilla coincide con `infra/cloudfront/rewrite-index.js`.
+- Se comprueba que `out/` contiene `index.html`, `academy/index.html`, `success/index.html` y `404.html`; el test se omite si `out/` no está generado.
+- Verificado 2026-12-21: `pytest backend/tests` → **229 passed**; `cfn-lint` → 0; `actionlint` → 0; `pnpm run lint`, `pnpm typecheck` → 0; `pnpm test` → **15 passed**.
+- **Bloqueo:** para cerrar T06 hay que crear el stack `frontend.yaml` en una cuenta AWS y comprobar HTTPS 200 en `/`, `/academy/` y `/success/`, 404 en ruta inexistente y rechazo de lectura pública directa en S3.
+
+### 6.10 HECHO PARCIAL (2026-12-21): T06 ejecutada contra Floci 2.2.0
+
+Floci escucha en `http://localhost:4566` (health `floci-always-free` 2.2.0, edición community) con `cloudformation`, `s3`, `cloudfront`, `iam`, `route53`, `acm`, `lambda` y `apigatewayv2` en `running`. Credenciales de prueba `AWS_ACCESS_KEY_ID=test` / `AWS_SECRET_ACCESS_KEY=test`, cuenta `000000000000`.
+
+**Verificado de verdad contra el emulador** (`create-stack` con `Environment=staging`):
+
+| Comprobación | Resultado |
+|---|---|
+| `create-stack` | `CREATE_COMPLETE`; 5 recursos `CREATE_COMPLETE` |
+| `get-public-access-block` | los 4 flags en `true` |
+| `get-bucket-policy` | un statement, principal `cloudfront.amazonaws.com`, `AWS:SourceArn` resuelto a `arn:aws:cloudfront::000000000000:distribution/EMR40DHLAYVC82` |
+| `get-bucket-versioning` | `Enabled` |
+| `get-distribution-config` | `DefaultRootObject: index.html`, `redirect-to-https`, errores 403 y 404 hacia `/404.html` con TTL 0 |
+| `Outputs` | `BucketName`, `DistributionId`, `DistributionDomainName` y `SiteUrl` en `https://` |
+| `s3 sync out/` | 200 objetos subidos sin error |
+
+**No verificable en Floci — limitaciones del emulador, no defectos de la plantilla:**
+
+1. **CloudFront no sirve HTTP:** `emr40dhlayvc82.cloudfront.net` no resuelve por DNS (`getent hosts` vacío), así que los 200 de `/`, `/academy/` y `/success/` y el 404 de ruta inexistente no se pudieron comprobar.
+2. **S3 no aplica el bloqueo público:** `GET` anónimo a `http://localhost:4566/tonal-tech-landing-staging/index.html` devolvió **200**. Se creó un bucket de control `control-sin-bloqueo` sin bloqueo ni política y también devolvió **200**, así que la prueba no discrimina y no sirve como evidencia. Confirma la advertencia ya registrada en T03: Floci acepta configuraciones inválidas.
+3. **`AWS::CloudFront::Function` no se materializa:** el recurso reporta `CREATE_COMPLETE`, pero `describe-function` responde `NoSuchFunctionExists` y `list-functions` viene vacío; `FunctionAssociations` vuelve con `Quantity: 0`. La reescritura queda cubierta solo por la ejecución con Node de `test_frontend_template.py`.
+
+**Limpieza:** `delete-stack` de `tonal-frontend-staging` (ya no existe) y borrado de `control-sin-bloqueo` y de los objetos de `tonal-tech-landing-staging`. Los buckets preexistentes `demo-boto3`, `mi-bucket` y `awslambda-us-east-1-tasks` no se tocaron.
+
+**Conclusión:** T06 sigue **abierta**. Floci valida que la plantilla se despliega y que la configuración declarada llega al bucket y a la distribución, pero no puede acreditar los tres criterios de aceptación (HTTPS 200/404 y rechazo de lectura pública).
+
+### 6.11 HECHO (2026-12-21): T06 verificada en Floci en modo estricto
+
+Floci 2.2.0 trae opciones que no estaban en el `compose.yaml` y que cambian el resultado de T06. Se descubrieron leyendo el binario (`grep -ao 'FLOCI_[A-Z0-9_]*'`):
+
+| Variable | Efecto | Por defecto |
+|---|---|---|
+| `FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED` | rechaza ACL y política de bucket públicas con `AccessDenied` | `false` |
+| `FLOCI_SERVICES_S3_ENFORCE_AUTH` | exige firma en el data plane; GET anónimo devuelve 403 | `false` |
+| `FLOCI_TLS_ENABLED` + `FLOCI_TLS_SELF_SIGNED` | sirve HTTPS/2 con un CA local efímero | `false` |
+| `floci.services.cloudfront.domain-suffix` | publica el alias `<id>.cloudfront.localhost`, que resuelve a `::1` | `cloudfront.localhost` |
+
+**Los tres puntos de 6.10, revisados:**
+
+1. **CloudFront HTTP: resuelto.** El dominio `*.cloudfront.net` sigue sin resolver, pero el alias `<id>.cloudfront.localhost` resuelve por DNS y el certificado lo cubre. Con `--cacert` del CA extraído de `/app/data/tls/floci-root-ca.crt`: `GET /` → **200**, `GET /404.html` → **200**, `GET /no-existe/` → **404**, negociación **HTTP/2** y `ssl_verify_result=0`.
+2. **Bloqueo público de S3: resuelto en lo verificable.** Con `IAM_ENFORCEMENT=true`, `PutBucketAcl --acl public-read` y `PutBucketPolicy` con `Principal: "*"` devuelven **AccessDenied**. Con `S3_ENFORCE_AUTH=true`, el GET anónimo a `index.html` devuelve **403** y el GET firmado **200**. Limitación residual: `enforce-auth` es global, así que un bucket de control sin bloqueo también daría 403; la prueba no discrimina por bucket, pero sí acredita que el sitio no es legible de forma anónima y que el bucket no puede hacerse público.
+3. **`AWS::CloudFront::Function`: sigue sin resolverse.** La API sí funciona (`create-function`, `publish-function` y `describe-function` responden, `list-functions` devuelve 1), pero el provider de CloudFormation no materializa el recurso y el request path no evalúa la función: tras asociarla con `update-distribution`, `/academy/` y `/success/` siguen en 404. `test-function` responde con un error vacío (no implementado). La reescritura queda cubierta por la ejecución con Node de `test_frontend_template.py`.
+
+**Script reproducible:** `infra/scripts/verify-frontend-floci.sh` arranca un contenedor desechable en el puerto 4568 con el modo estricto, despliega el stack, sube `out/` y comprueba todo lo anterior. Verificado 2026-12-21: **12 PASS, 0 FAIL, 3 SKIP, exit 0**; `shellcheck` → 0 hallazgos. Los 3 SKIP son las limitaciones del punto 3.
+
+**Estado de T06:** los criterios de HTTPS 200 en `/`, 404 en ruta inexistente y rechazo de lectura pública quedan acreditados en Floci. Sigue abierta solo por los 200 de `/academy/` y `/success/`, que dependen de una función que el emulador no ejecuta; en AWS real los cubre `test_frontend_template.py` y la asociación declarada en la plantilla.
+
 ### Comandos de verificación rápida
 
 ```bash
