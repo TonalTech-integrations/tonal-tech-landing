@@ -82,7 +82,7 @@ curl -sI https://<DistributionDomainName>/no-existe/ | head -1 # 404
 PYTHON_BIN=.venv/bin/python ./infra/scripts/package-lambda.sh
 ```
 
-Genera `build/lambda.zip` (arm64, Python 3.12) con `backend/` y las dependencias de `backend/requirements-lambda.txt`. Excluye `backend/tests`, `.env*`, `__pycache__`, `*.pyc` y el `Dockerfile`. Falla si el zip supera 50 MB.
+Genera `build/lambda.zip` (arm64, Python 3.12) con `backend/` y las dependencias de `backend/requirements-lambda.txt`. Excluye `backend/tests`, `.env*`, `__pycache__`, `*.pyc`, `.pytest_cache`, `requirements-dev.txt` y el `Dockerfile`. Falla si el zip supera 50 MB.
 
 Variables opcionales: `LAMBDA_PLATFORM` (por defecto `manylinux2014_aarch64`), `LAMBDA_PY_VERSION` (por defecto `3.12`) y `PYTHON_BIN`.
 
@@ -91,6 +91,27 @@ Verificación local del artefacto (plataforma x86_64):
 ```bash
 LAMBDA_PLATFORM=manylinux2014_x86_64 LAMBDA_PY_VERSION=3.14 \
   PYTHON_BIN=.venv/bin/python ./infra/scripts/package-lambda.sh /tmp/lambda-local.zip
+```
+
+### 5.1 Buckets de artefactos y vídeos
+
+`backend.yaml` recibe `CodeBucket` y `VideosBucketName` como parámetros; no los crea. Antes de desplegar el stack hay que crearlos por ambiente:
+
+```bash
+aws s3 mb "s3://tonal-tech-artifacts-staging"
+aws s3 mb "s3://tonal-tech-videos-staging"
+aws s3api put-public-access-block \
+  --bucket tonal-tech-artifacts-staging \
+  --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+`CodeBucket` guarda el zip del backend; el rol OIDC solo escribe en `backend/*`. `VideosBucketName` es el bucket que el Lambda lee y escribe con URLs prefirmadas, por eso nunca se hace público.
+
+Comprobación del artefacto antes de subirlo, sin imprimir valores:
+
+```bash
+unzip -l build/lambda.zip | grep -E "backend/(\.env|tests/|\.pytest_cache|requirements-dev)" && exit 1 || echo "artefacto limpio"
 ```
 
 ## 6. Desplegar la API (API Gateway + Lambda)

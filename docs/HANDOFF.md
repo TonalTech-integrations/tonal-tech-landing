@@ -217,6 +217,15 @@ Cinco commits en `develop`, todos sincronizados con `origin/develop`:
 - Verificado 2026-12-21: `pytest backend/tests/test_engine_lambda.py` → **14 passed**.
 - Lo que sigue sin poder hacerse aquí: crear la instancia, el pooler y las subredes en AWS. T04 queda cerrada en su parte verificable; la creación real es T05 en adelante.
 
+### 6.8 HECHO (2026-12-21): T05 — artefacto arm64 limpio y parámetros comprobados
+
+- **Defecto encontrado y corregido:** el zip incluía `backend/.pytest_cache/` (con `lastfailed` y `nodeids`, que filtran nombres de tests) y `backend/requirements-dev.txt`. `infra/scripts/package-lambda.sh` ahora excluye `.pytest_cache`, `.mypy_cache`, `.ruff_cache` y `requirements-dev.txt`, además de lo que ya excluía.
+- Artefacto verificado: `PYTHON_BIN=.venv/bin/python ./infra/scripts/package-lambda.sh /tmp/lambda-t05b.zip` → **19 MB**, y `unzip -l` no muestra `backend/.env*`, `backend/tests`, `.pytest_cache` ni `requirements-dev.txt`.
+- `backend/tests/test_lambda_handler.py`: `test_lambda_package_excludes_development_artifacts` falla si el script deja de excluirlos; `test_seed_parameters_matches_ssm_paths` comprueba que los cinco `put_param` de `seed-parameters.sh` coinciden con `SSM_PARAMETER_PATHS` de `backend/config.py`, que el tipo es `SecureString`, que usa `--overwrite` y que el script nunca imprime el valor.
+- `infra/README.md` §5.1 documenta la creación de los buckets de artefactos y vídeos con bloqueo de acceso público, y el comando de comprobación del zip sin imprimir valores.
+- Verificado 2026-12-21: `pytest backend/tests` → **206 passed**; `cfn-lint` → 0; `actionlint` → 0; `pnpm run lint`, `pnpm typecheck` → 0; `pnpm test` → **15 passed**.
+- Sigue pendiente en AWS: crear los buckets, subir el zip y sembrar los cinco `SecureString`. T05 queda cerrada en su parte verificable.
+
 ### Comandos de verificación rápida
 
 ```bash

@@ -157,3 +157,40 @@ def test_lambda_package_excludes_tests_and_env(tmp_path):
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_lambda_package_excludes_development_artifacts():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    script = (root / "infra" / "scripts" / "package-lambda.sh").read_text(encoding="utf-8")
+
+    assert ".pytest_cache" in script
+    assert "requirements-dev.txt" in script
+    assert "backend/tests" in script
+    assert ".env" in script
+
+
+def test_seed_parameters_matches_ssm_paths():
+    from pathlib import Path
+
+    from backend.config import SSM_PARAMETER_PATHS
+
+    root = Path(__file__).resolve().parents[2]
+    script = (root / "infra" / "scripts" / "seed-parameters.sh").read_text(encoding="utf-8")
+
+    expected = sorted(
+        path.format(environment="${ENVIRONMENT}").replace("/tonal-tech/${ENVIRONMENT}/", "", 1)
+        for path in SSM_PARAMETER_PATHS.values()
+    )
+    seeded = sorted(
+        line.split('"')[1]
+        for line in script.splitlines()
+        if line.startswith('put_param "')
+    )
+
+    assert seeded == expected
+    assert "--type SecureString" in script
+    assert "--overwrite" in script
+    assert 'echo "OK: ${PREFIX}/${name}"' in script
+    assert 'echo "${value}"' not in script

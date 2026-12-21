@@ -31,11 +31,18 @@ cp -r backend "${BUILD_DIR}/backend"
 rm -rf \
   "${BUILD_DIR}/backend/tests" \
   "${BUILD_DIR}/backend/__pycache__" \
+  "${BUILD_DIR}/backend/.pytest_cache" \
+  "${BUILD_DIR}/backend/.mypy_cache" \
+  "${BUILD_DIR}/backend/.ruff_cache" \
   "${BUILD_DIR}/backend/Dockerfile" \
   "${BUILD_DIR}/backend/README.md"
-rm -f "${BUILD_DIR}"/backend/.env "${BUILD_DIR}"/backend/.env.*
+rm -f \
+  "${BUILD_DIR}"/backend/.env \
+  "${BUILD_DIR}"/backend/.env.* \
+  "${BUILD_DIR}"/backend/requirements-dev.txt
 find "${BUILD_DIR}" -name "__pycache__" -type d -prune -exec rm -rf {} +
 find "${BUILD_DIR}" -name "*.pyc" -delete
+find "${BUILD_DIR}" -name ".pytest_cache" -type d -prune -exec rm -rf {} +
 
 echo "==> Empaquetado"
 rm -f "${OUT_ZIP}"
