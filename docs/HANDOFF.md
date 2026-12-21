@@ -210,6 +210,13 @@ Cinco commits en `develop`, todos sincronizados con `origin/develop`:
 - `pyflakes` sigue sin instalarse, así que la regla de Python de actionlint no corre; los workflows no tienen pasos de Python inline, solo `pytest`, así que no aplica.
 - T03 cerrada. Siguiente: T04 (PostgreSQL y conectividad de staging).
 
+### 6.7 HECHO (2026-12-21): T04 — presupuesto de conexiones y conectividad documentados
+
+- `infra/README.md` §8 se amplía con §8.1 (base aislada por ambiente y su secreto), §8.2 (conectividad de Lambda, del ejecutor de migraciones y del pooler, con el requisito de NAT o VPC endpoint) y §8.3 (presupuesto de conexiones: 10 de Lambda + 2 de migraciones + 3 administrativas = 15 sobre `max_connections=100`).
+- `backend/tests/test_engine_lambda.py`: `test_connection_budget_fits_postgres_max_connections` comprueba que `pool_size + max_overflow` por contenedor es 1 y que el total cabe en `max_connections`; `test_runbook_documents_pooler_and_migration_executor` falla si el runbook pierde el pooler, el comando de migración o el presupuesto. La sub-spec 010-05 pasa a 14 casos.
+- Verificado 2026-12-21: `pytest backend/tests/test_engine_lambda.py` → **14 passed**.
+- Lo que sigue sin poder hacerse aquí: crear la instancia, el pooler y las subredes en AWS. T04 queda cerrada en su parte verificable; la creación real es T05 en adelante.
+
 ### Comandos de verificación rápida
 
 ```bash

@@ -18,6 +18,10 @@ from backend.services.persistence import (
 
 ROOT = Path(__file__).resolve().parents[2]
 POSTGRES_URL = "postgresql://user:pass@localhost:5432/tonal_backend"
+LAMBDA_CONCURRENCY_LIMIT = 10
+POSTGRES_MAX_CONNECTIONS = 100
+MIGRATION_CONNECTIONS = 2
+ADMIN_CONNECTIONS = 3
 
 
 def test_engine_uses_pool_pre_ping_and_small_pool():
@@ -80,6 +84,26 @@ def test_connect_timeout_is_five_seconds():
     assert POSTGRES_CONNECT_TIMEOUT == 5
 
     engine.dispose()
+
+
+def test_connection_budget_fits_postgres_max_connections():
+    per_container = LAMBDA_POOL_SETTINGS["pool_size"] + LAMBDA_POOL_SETTINGS["max_overflow"]
+    lambda_budget = LAMBDA_CONCURRENCY_LIMIT * per_container
+    reserved = MIGRATION_CONNECTIONS + ADMIN_CONNECTIONS
+
+    assert per_container == 1
+    assert lambda_budget + reserved <= POSTGRES_MAX_CONNECTIONS
+
+
+def test_runbook_documents_pooler_and_migration_executor():
+    runbook = (ROOT / "infra" / "README.md").read_text(encoding="utf-8")
+    section = runbook.split("## 8. Base de datos y pooler", 1)[1].split("\n## 9.", 1)[0]
+
+    assert "RDS Proxy" in section
+    assert "pool_size=1" in section
+    assert "python -m backend.scripts.init_db" in section
+    assert "Presupuesto de conexiones" in section
+    assert "ejecutor de migraciones" in section.lower()
 
 
 def test_dev_engine_does_not_limit_pool():

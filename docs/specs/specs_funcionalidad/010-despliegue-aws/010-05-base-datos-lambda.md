@@ -69,8 +69,12 @@ En SQLite local se conservan `check_same_thread=False` y `poolclass=StaticPool` 
 - [x] Existe `python -m backend.scripts.init_db` y es idempotente.
 - [x] Una base inaccesible falla en menos de 6 s con error claro.
 - [x] Producción usa pooler (RDS Proxy o equivalente) documentado en el runbook.
+- [x] El presupuesto de conexiones (concurrencia reservada × 1 + migraciones + admin) cabe en `max_connections`.
+- [x] El runbook documenta la base aislada por ambiente, la conectividad de Lambda y del ejecutor de migraciones.
 
 Verificado el 2026-12-18 con 11 casos en `backend/tests/test_engine_lambda.py` y la suite completa en 134 tests. El pooler queda documentado en `infra/README.md` §8; su creación en AWS sigue pendiente.
+
+Ampliado el 2026-12-21 (T04) a 14 casos: `test_connection_budget_fits_postgres_max_connections` comprueba la aritmética del presupuesto contra `LAMBDA_POOL_SETTINGS`, y `test_runbook_documents_pooler_and_migration_executor` falla si el runbook pierde el pooler, el comando de migración o el presupuesto. `infra/README.md` §8.1–§8.3 documenta base aislada, conectividad y presupuesto. La creación de la base y del pooler en AWS sigue pendiente.
 
 ## 6. Casos de prueba (TDD Vanilla)
 

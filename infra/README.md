@@ -174,6 +174,40 @@ DATABASE_URL=... python -m backend.scripts.init_db
 
 Es idempotente: crea tablas faltantes, añade columnas nuevas y siembra los 3 cursos solo si no existen.
 
+### 8.1 Base aislada por ambiente
+
+Cada ambiente usa su propia base y su propio secreto; ninguna comparte instancia ni credencial.
+
+| Ambiente | Base | Secreto |
+|---|---|---|
+| `staging` | Instancia propia, datos desechables | `/tonal-tech/staging/DATABASE_URL` |
+| `prod` | Instancia propia, respaldos activos | `/tonal-tech/prod/DATABASE_URL` |
+
+El nombre de la base y el usuario se crean con la instancia; `DATABASE_URL` se siembra con `infra/scripts/seed-parameters.sh` y el Lambda lo lee en runtime con `ssm:GetParameters`. Nunca se inyecta en el despliegue ni se versiona.
+
+### 8.2 Conectividad
+
+| Origen | Ruta | Requisito |
+|---|---|---|
+| Lambda del backend | Subredes privadas + security group propio hacia el puerto 5432 de la base | `VpcConfig` en `backend.yaml`; sin NAT no alcanza Stripe ni S3, así que se requiere NAT o VPC endpoint |
+| Ejecutor de migraciones | Runner de GitHub Actions o host administrativo con acceso al puerto 5432 | Si la base es privada, el runner no llega: ejecutar la migración desde un Lambda dentro de la VPC o desde un bastión |
+| Pooler | Entre el Lambda y la base | Obligatorio en `prod`; en `staging` puede omitirse si la concurrencia es baja |
+
+**Ejecutor de migraciones autorizado.** Un único paso, antes del cambio de alias del Lambda y con la misma `DATABASE_URL` del ambiente. En el pipeline lo ejecuta el job que despliega el backend; manualmente, solo un operador con acceso al secreto. Nunca lo ejecuta el Lambda durante un request.
+
+### 8.3 Presupuesto de conexiones
+
+Cada contenedor Lambda abre como máximo `pool_size + max_overflow = 1` conexión. El total se calcula con la concurrencia reservada:
+
+| Concepto | Conexiones |
+|---|---|
+| Lambda (`ReservedConcurrentExecutions` × 1) | 10 |
+| Ejecutor de migraciones | 2 |
+| Sesiones administrativas | 3 |
+| **Total** | **15** |
+
+Con `max_connections=100` en PostgreSQL quedan 85 conexiones de holgura. Si se sube la concurrencia reservada por encima de 90, el pooler deja de ser opcional y pasa a ser obligatorio también en `staging`. El test `test_connection_budget_fits_postgres_max_connections` comprueba esta aritmética contra `LAMBDA_POOL_SETTINGS`.
+
 ## 9. CI/CD con OIDC
 
 El workflow `.github/workflows/deploy-aws.yml` despliega sin claves AWS de larga vida.
